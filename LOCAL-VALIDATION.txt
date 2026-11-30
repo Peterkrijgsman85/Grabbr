@@ -1,0 +1,33 @@
+Grabbr 0.7.7 — development source / lokaal te valideren
+
+Deze bron is niet definitief release-gevalideerd. De sandbox kon de npm-registry niet bereiken, waardoor de meegeleverde package-lock.json lokaal volledig moet worden gegenereerd en gevalideerd.
+
+EENVOUDIGE ROUTE OP macOS
+
+1. Pak de source-ZIP uit.
+2. Dubbelklik in Finder op:
+
+   generate-lockfile-macos.command
+
+De helper werkt vanuit zijn eigen locatie, toont Node.js- en npm-versies, genereert package-lock.json, verwijdert alleen de node_modules-map naast het script, voert een schone npm ci uit en draait daarna alle tests en controles. Terminal blijft na SUCCESS of FAILED open totdat je op Enter drukt.
+
+EENVOUDIGE ROUTE OP WINDOWS
+
+1. Pak de source-ZIP uit.
+2. Dubbelklik in Verkenner op:
+
+   generate-lockfile-windows.bat
+
+De helper voert dezelfde stappen vanuit zijn eigen locatie uit en eindigt altijd met pause, zodat SUCCESS of FAILED leesbaar blijft.
+
+HANDMATIGE macOS-STAPPEN
+
+Open Terminal, ga naar de uitgepakte Grabbr-bronmap en voer exact uit:
+
+npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+rm -rf node_modules
+npm ci --ignore-scripts --no-audit --no-fund
+npm test
+npm run check
+
+De helpers verwijderen package-lock.json nooit automatisch. Maak pas een definitieve release wanneer alle stappen zonder fouten zijn voltooid en package-lock.json de volledige dependencyboom bevat.

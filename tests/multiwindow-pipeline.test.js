@@ -19,11 +19,11 @@ test('iedere source capture opent een nieuw annotatievenster en vervangt de huid
   assert.doesNotMatch(body, /engine\.setDocument\(/);
 });
 
-test('gebiedscapture opent eveneens een afzonderlijk annotatievenster', () => {
+test('gebiedscapture gebruikt de configureerbare open/reuse-flow', () => {
   const start = main.indexOf("ipcMain.on('region:complete'");
   const end = main.indexOf("ipcMain.on('region:cancel'", start);
   const body = main.slice(start, end);
-  assert.match(body, /createAnnotationWindow\(/);
+  assert.match(body, /openAnnotationPayload\(/);
   assert.doesNotMatch(body, /webContents\.send\('capture:region-complete'/);
 });
 

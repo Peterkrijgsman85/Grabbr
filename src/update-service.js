@@ -1,5 +1,6 @@
 'use strict';
 const { normalizeRepository, selectLatestPublished, isSafeReleaseUrl, updateResult } = require('./update-check.js');
+const { selectReleaseAssets } = require('./update-assets.js');
 
 async function checkForUpdate(options={}) {
   const repository=normalizeRepository(options.repository);
@@ -14,6 +15,10 @@ async function checkForUpdate(options={}) {
     const release=selectLatestPublished(releases,options.includePrereleases===true);
     const result=updateResult(currentVersion,release);
     if(result.url&&!isSafeReleaseUrl(result.url,repository))throw new Error('GitHub gaf een onveilige release-URL terug.');
+    if(result.state==='available'){
+      try{result.downloads=selectReleaseAssets(release,{repository,platform:options.platform,arch:options.arch});}
+      catch(error){result.downloads=null;result.downloadError=error.message;}
+    }
     return result;
   }catch(error){return{state:'error',message:`Updatecontrole mislukt: ${error.message}`};}
 }

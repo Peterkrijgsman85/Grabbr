@@ -19,10 +19,30 @@
   let editingGeneral={},editingCapture={},editingEditor={};
   let internalAnnotationClipboard = null;
   let pasteOffset = 16;
+  let currentHistoryId = null;
+  let currentProjectPath = null;
+  let sceneSwitchChain = Promise.resolve();
+  let sceneLoading = windowMode === 'annotation';
+  let pendingTool = null;
+  const CAPTURE_MODES = Object.freeze({
+    window:{label:'Venster vastleggen',icon:'../assets/menu/window.png'},
+    region:{label:'Gebied vastleggen',icon:'../assets/menu/region.png'},
+    screen:{label:'Scherm vastleggen',icon:'../assets/menu/screen.png'},
+    ocr:{label:'OCR-tekst vastleggen',icon:'../assets/menu/ocr.png'}
+  });
+  let lastCaptureMode = 'region';
+  const projectAutosave = new ProjectAutosaveQueue({delay:180,onError:error=>showToast(`Projectautosave mislukt: ${error.message}`,true)});
 
   const engine = new CanvasEngine(canvas, {
     onCommit: () => commitCurrentState(),
     onSelection: (selected, item) => updateSelectionUI(selected, item),
+    onToolChange: tool => syncToolUI(tool),
+    onImageReady: () => devDiagnostic('image-ready',{windowMode}),
+    onNotReady: tool => {
+      pendingTool=tool;
+      $('#statusText').textContent='Screenshot wordt geladen… het gereedschap wordt zo geactiveerd';
+    },
+    onDiagnostic: (event, details) => devDiagnostic(event,details),
     onTextRequest: (_point, callback) => openTextDialog(callback),
     onCropChange: valid => { $('#cropActions').classList.remove('hidden'); $('#applyCrop').disabled = !valid; },
     onBaseChanged: () => { applyZoom(); updateDocumentInfo(); showToast('Screenshot bijgesneden'); }
@@ -35,28 +55,40 @@
     document.body.dataset.windowMode = windowMode;
     engine.configureDefaults(appInfo.editor||{});
     bindUI();
+    lastCaptureMode=normalizeCaptureMode(appInfo.general?.lastCaptureMode);
+    renderCaptureSplitButton();
+    renderCaptureMenuHotkeys();
     updateCopyButtonLabel();
     setNumericDisplay('stroke',appInfo.editor?.strokeWidth||7);setNumericDisplay('font',appInfo.editor?.fontSize||28);setNumericDisplay('step',appInfo.editor?.stepSize||44);
+    $('#arrowHead').value=appInfo.editor?.arrowHead==='sharp'?'sharp':'round';
     updateHistoryUI();
     window.grabbr.onOpenCapture(mode => openCapture(mode));
     window.grabbr.onCaptureError(message => showToast(message, true));
-    window.grabbr.onSettingsUpdated(settings => { appInfo = { ...appInfo, ...settings }; engine.configureDefaults(appInfo.editor||{});updateCopyButtonLabel();renderUpdateStatus(); });
+    window.grabbr.onSettingsUpdated(settings => { appInfo = { ...appInfo, ...settings }; engine.configureDefaults(appInfo.editor||{});lastCaptureMode=normalizeCaptureMode(appInfo.general?.lastCaptureMode);renderCaptureSplitButton();renderCaptureMenuHotkeys();updateCopyButtonLabel();applyCarouselPreference(appInfo.general?.recentScreenshotsExpanded===true);renderUpdateStatus(); });
     window.grabbr.onOpenSettings(()=>openSettings());
+    window.grabbr.onReplaceAnnotation(payload=>queueSceneReplacement(payload));
+    window.grabbr.onFlushAnnotation(async token=>{try{await projectAutosave.flush();window.grabbr.completeAnnotationFlush(token,{ok:true});}catch(error){showToast(`Projectautosave mislukt: ${error.message}`,true);window.grabbr.completeAnnotationFlush(token,{ok:false,reason:error.message});}});
+    applyCarouselPreference(appInfo.general?.recentScreenshotsExpanded===true);
     if (windowMode === 'annotation') {
       const payload = await window.grabbr.getInitialAnnotation();
       if (!payload) throw new Error('De screenshot voor dit annotatievenster ontbreekt.');
-      await initializeAnnotation(payload);
+      await queueSceneReplacement(payload);
     }
     if(windowMode==='settings') openSettings();
     $('#statusText').textContent = `Klaar · gebied ${formatShortcut(appInfo.shortcuts.region)}`;
   }
 
   function bindUI() {
-    $('#captureWindow').addEventListener('click', () => openCapture('window'));
-    $('#captureRegion').addEventListener('click', () => openCapture('region'));
-    $('#captureScreen').addEventListener('click', () => openCapture('screen'));
+    $('#capturePrimary').addEventListener('click', () => openCapture(lastCaptureMode));
+    $('#capturePrimary').addEventListener('keydown',event=>{if(event.altKey&&event.key==='ArrowDown'){event.preventDefault();openCaptureMenu(true);}});
+    $('#captureMenuToggle').addEventListener('click',event=>{event.stopPropagation();toggleCaptureMenu();});
+    $('#captureMenuToggle').addEventListener('keydown',handleCaptureToggleKeydown);
+    $('#captureMenu').addEventListener('keydown',handleCaptureMenuKeydown);
+    $$('#captureMenu [role="menuitem"]').forEach(item=>item.addEventListener('click',()=>chooseCaptureMode(item.dataset.captureMode)));
+    document.addEventListener('pointerdown',event=>{if(!$('#captureSplit').contains(event.target))closeCaptureMenu();});
     $('#emptyWindow').addEventListener('click', () => openCapture('window'));
     $('#emptyRegion').addEventListener('click', () => openCapture('region'));
+    $('#openProject').addEventListener('click', async()=>{const result=await window.grabbr.openProjectDialog();if(result&&!result.ok&&!result.canceled)showToast(result.reason||'Project kon niet worden geopend.',true);});
     $('#settingsBtn').addEventListener('click', openSettings);
     $('#closeSettings').addEventListener('click', closeSettings);
     $('#cancelSettings').addEventListener('click', closeSettings);
@@ -70,6 +102,10 @@
     $('#jpegQuality').addEventListener('input',e=>{$('#jpegQualityValue').textContent=`${e.target.value}%`;});
     $('#filenamePattern').addEventListener('input',updateFilenamePreview);
     $('#checkUpdatesNow').addEventListener('click',checkUpdatesNow);
+    $('#downloadUpdate').addEventListener('click',()=>downloadUpdate('primary'));
+    $('#downloadPortable').addEventListener('click',()=>downloadUpdate('portable'));
+    $('#showDownloadedUpdate').addEventListener('click',showDownloadedUpdate);
+    $('#openDownloadedUpdate').addEventListener('click',openDownloadedUpdate);
     $('#viewRelease').addEventListener('click',viewRelease);
     $('#viewGitHub').addEventListener('click',viewGitHub);
     $$('.hotkey-input').forEach(input => {
@@ -103,6 +139,7 @@
     $('#stepSize').addEventListener('input',e=>{const stepSize=Number(e.target.value);setNumericDisplay('step',stepSize);engine.setStyle({stepSize});engine.applySelectedProperties({stepSize},false);});
     $('#stepSize').addEventListener('change',()=>commitCurrentState());
     $('#annotationShadow').addEventListener('change',e=>engine.applySelectedProperties({annotationShadow:e.target.checked},true));
+    $('#arrowHead').addEventListener('change',e=>{engine.setStyle({arrowHead:e.target.value});engine.applySelectedProperties({arrowHead:e.target.value},true);});
     bindManualNumeric('stroke',1,200,value=>{engine.setStyle({width:value});engine.applySelectedProperties({width:value},true);});
     bindManualNumeric('font',1,200,value=>{engine.setStyle({fontSize:value});engine.applySelectedProperties({fontSize:value},true);});
     bindManualNumeric('step',1,200,value=>{engine.setStyle({stepSize:value});engine.applySelectedProperties({stepSize:value},true);});
@@ -115,18 +152,46 @@
     $('#copyBtn').addEventListener('click', copyImage);
     $('#saveBtn').addEventListener('click', saveImage);
     $('#deleteSelection').addEventListener('click', () => engine.deleteSelected());
+    $('#editSelectedText').addEventListener('click',()=>{const item=engine.getSelectedAnnotation();if(item?.type==='text')openTextDialog(text=>engine.updateSelectedText(text),item.text);});
     $('#cancelCrop').addEventListener('click', () => { engine.cancelCrop(); $('#cropActions').classList.add('hidden'); selectTool('select'); });
     $('#applyCrop').addEventListener('click', async () => { await engine.applyCrop(); $('#cropActions').classList.add('hidden'); selectTool('select'); });
     $('#textForm').addEventListener('submit', e => { e.preventDefault(); commitText(); });
     $('#cancelText').addEventListener('click', closeTextDialog);
     $('#textModal').addEventListener('click', e => { if (e.target === $('#textModal')) closeTextDialog(); });
+    $('#toggleHistory').addEventListener('click',toggleHistory);
     window.addEventListener('keydown', handleKeys);
     window.addEventListener('resize', () => { if (engine.image && zoom < 1) fitCanvas(false); });
   }
 
+  function normalizeCaptureMode(mode){return Object.prototype.hasOwnProperty.call(CAPTURE_MODES,mode)?mode:'region';}
+  function renderCaptureSplitButton(){const mode=normalizeCaptureMode(lastCaptureMode),definition=CAPTURE_MODES[mode];$('#capturePrimaryIcon').src=definition.icon;$('#capturePrimaryLabel').textContent=definition.label;$('#capturePrimary').setAttribute('aria-label',definition.label);$('#capturePrimary').dataset.captureMode=mode;}
+  function renderCaptureMenuHotkeys(){for(const output of $$('#captureMenu [data-hotkey]'))output.textContent=formatShortcut(appInfo.shortcuts?.[output.dataset.hotkey]);}
+  async function rememberCaptureMode(mode){mode=normalizeCaptureMode(mode);lastCaptureMode=mode;renderCaptureSplitButton();const result=await window.grabbr.updateLastCaptureMode(mode);if(!result?.ok)showToast(result?.reason||'Laatste captureactie kon niet worden opgeslagen.',true);return result;}
+  async function chooseCaptureMode(mode){closeCaptureMenu();await openCapture(mode);}
+  function captureMenuItems(){return $$('#captureMenu [role="menuitem"]');}
+  function openCaptureMenu(focusFirst=false){$('#captureMenu').classList.remove('hidden');$('#captureMenuToggle').setAttribute('aria-expanded','true');if(focusFirst)captureMenuItems()[0]?.focus();}
+  function closeCaptureMenu({restoreFocus=false}={}){$('#captureMenu').classList.add('hidden');$('#captureMenuToggle').setAttribute('aria-expanded','false');if(restoreFocus)$('#captureMenuToggle').focus();}
+  function toggleCaptureMenu(){if($('#captureMenu').classList.contains('hidden'))openCaptureMenu(true);else closeCaptureMenu({restoreFocus:true});}
+  function handleCaptureToggleKeydown(event){if(['ArrowDown','Enter',' '].includes(event.key)){event.preventDefault();openCaptureMenu(true);}else if(event.key==='ArrowUp'){event.preventDefault();openCaptureMenu();captureMenuItems().at(-1)?.focus();}else if(event.key==='Escape')closeCaptureMenu();}
+  function handleCaptureMenuKeydown(event){const items=captureMenuItems(),index=items.indexOf(document.activeElement);if(event.key==='Escape'){event.preventDefault();closeCaptureMenu({restoreFocus:true});return;}if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();const delta=event.key==='ArrowDown'?1:-1;items[(index+delta+items.length)%items.length]?.focus();return;}if(event.key==='Home'){event.preventDefault();items[0]?.focus();return;}if(event.key==='End'){event.preventDefault();items.at(-1)?.focus();return;}if((event.key==='Enter'||event.key===' ')&&index>=0){event.preventDefault();items[index].click();}}
+
   function selectTool(tool) {
+    return activateTool(tool,false);
+  }
+  function activateTool(tool,force=false) {
+    if(!CanvasEngine.supportsTool(tool))return false;
+    syncToolUI(tool);
+    if(!force&&(sceneLoading||!engine.isReady())){
+      pendingTool=tool;
+      $('#statusText').textContent='Screenshot wordt geladen… het gereedschap wordt zo geactiveerd';
+      devDiagnostic('tool-queued',{tool,windowMode});
+      return false;
+    }
+    pendingTool=null;
+    return engine.setTool(tool);
+  }
+  function syncToolUI(tool) {
     $$('.tool').forEach(button => button.classList.toggle('active', button.dataset.tool === tool));
-    engine.setTool(tool);
     $('#cropActions').classList.toggle('hidden', tool !== 'crop');
     if (tool === 'crop') $('#applyCrop').disabled = true;
     $('#statusText').textContent = toolHelp(tool);
@@ -165,6 +230,9 @@
   }
 
   async function openCapture(mode) {
+    mode=normalizeCaptureMode(mode);
+    await rememberCaptureMode(mode);
+    if(mode==='ocr'){await startOcrCapture();return;}
     if (mode === 'region') {
       try {
         $('#statusText').textContent = 'Sleep in de fullscreen overlay om een gebied te kiezen';
@@ -182,6 +250,12 @@
     $('#sourceModal').classList.remove('hidden');
     $('#permissionWarning').classList.toggle('hidden', !(appInfo.platform === 'darwin' && appInfo.screenPermission !== 'granted'));
     await loadSources();
+  }
+
+  async function startOcrCapture(){
+    $('#statusText').textContent='Selecteer een gebied om tekst lokaal te herkennen';
+    const result=await window.grabbr.startOcrCapture();
+    if(!result?.ok)showToast(result?.reason||'OCR-gebiedsselectie kon niet worden gestart.',true);
   }
 
   function closeSourceModal() { $('#sourceModal').classList.add('hidden'); }
@@ -230,6 +304,7 @@
         name: source.name,
         shadow: sourceKind === 'window' && appInfo.capture?.windowShadow !== false,
         autoSaveBaseName: source.name,
+         captureType: sourceKind,
         coordinateSpace:{bitmapWidth:captured.width,bitmapHeight:captured.height,logicalWidth:captured.width/(source.scaleFactor||window.devicePixelRatio||1),logicalHeight:captured.height/(source.scaleFactor||window.devicePixelRatio||1)}
       });
       if (!result?.ok) throw new Error(result?.reason || 'Het annotatievenster kon niet worden geopend.');
@@ -245,9 +320,15 @@
   }
 
   async function initializeAnnotation(payload) {
+    sceneLoading=true;
+    engine.setInteractionEnabled(false);
+    devDiagnostic('scene-load-start',{windowMode,historyMode:payload.historyMode||'none',hasScene:Boolean(payload.scene)});
     captureMode = payload.shadow ? 'window' : 'screen';
     sourceKind = payload.shadow ? 'window' : 'screen';
-    await engine.setDocument(payload.dataUrl,payload.name||'Grabbr screenshot',{shadow:payload.shadow===true,coordinateSpace:payload.coordinateSpace});
+    await engine.setDocument(payload.dataUrl,payload.name||'Grabbr screenshot',{shadow:payload.shadow===true,coordinateSpace:payload.coordinateSpace,originalDataUrl:payload.originalDataUrl||payload.dataUrl});
+    const idMigration=payload.scene?await engine.restoreScene(payload.scene):null;
+    currentProjectPath=payload.projectPath||null;
+    currentHistoryId=payload.historyId||null;
     document.title = `Grabbr — ${engine.name}`;
     syncShadowUI();
     $('#emptyState').classList.add('hidden');
@@ -257,10 +338,22 @@
     resetHistory();
     fitCanvas();
     updateDocumentInfo();
-    selectTool('select');
+    sceneLoading=false;
+    engine.setInteractionEnabled(true);
+    const nextTool=pendingTool||'select';
+    pendingTool=null;
+    activateTool(nextTool,true);
+    if(payload.historyMode==='new'){
+      const historyItem=await window.grabbr.registerHistory({dataUrl:engine.originalDataUrl||payload.dataUrl,previewDataUrl:payload.previewDataUrl||payload.dataUrl,name:payload.name||'Screenshot',captureType:payload.captureType||(payload.shadow?'window':'screen'),capturedAt:payload.capturedAt,projectPath:payload.projectPath||null,metadata:{coordinateSpace:payload.coordinateSpace||null}});
+      currentHistoryId=historyItem?.id||null;
+    }
+    await window.grabbr.updateAnnotationContext({historyId:currentHistoryId,projectPath:currentProjectPath});
+    const migration=payload.idMigration?.changed?payload.idMigration:idMigration;if(migration?.changed)showToast(`${migration.migrated.length} legacy annotatie-ID${migration.migrated.length===1?'':'s'} veilig hersteld.`);
+    await loadHistory();
     const autoSaved = payload.skipAutoSave ? null : await autoSaveCapture(payload.autoSaveBaseName || payload.name || 'Screenshot');
     if (autoSaved === true) showToast('Screenshot automatisch opgeslagen');
   }
+  function queueSceneReplacement(payload){sceneSwitchChain=sceneSwitchChain.then(()=>initializeAnnotation(payload));return sceneSwitchChain;}
 
   async function captureFullResolution(source) {
     let stream;
@@ -319,6 +412,7 @@
   function commitCurrentState() {
     history.push(engine.scene());
     updateHistoryUI(); applyZoom(); updateDocumentInfo();
+    scheduleProjectAutosave();
   }
 
   async function undo() {
@@ -326,6 +420,7 @@
     if (!scene) return;
     await engine.restoreScene(scene);
     syncShadowUI(); updateHistoryUI(); applyZoom(); updateDocumentInfo();
+    scheduleProjectAutosave();
   }
 
   async function redo() {
@@ -333,6 +428,7 @@
     if (!scene) return;
     await engine.restoreScene(scene);
     syncShadowUI(); updateHistoryUI(); applyZoom(); updateDocumentInfo();
+    scheduleProjectAutosave();
   }
   function updateHistoryUI() { $('#undoBtn').disabled = !history.canUndo(); $('#redoBtn').disabled = !history.canRedo(); }
 
@@ -347,6 +443,8 @@
       $('#fontSize').disabled = false;
       $('#stepSize').disabled = false;
       $('#annotationShadowRow').classList.add('hidden');
+      $('#editSelectedText').classList.add('hidden');
+      $('#arrowHeadRow').classList.remove('hidden');
       return;
     }
     const supportsWidth = GrabbrModel.supportsStrokeWidth(item);
@@ -364,6 +462,9 @@
     const supportsShadow=GrabbrModel.supportsAnnotationShadow(item);
     $('#annotationShadowRow').classList.toggle('hidden',!supportsShadow);
     $('#annotationShadow').checked=supportsShadow&&item.annotationShadow===true;
+    $('#editSelectedText').classList.toggle('hidden',item.type!=='text');
+    $('#arrowHeadRow').classList.toggle('hidden',!GrabbrModel.supportsArrowHead(item));
+    if(GrabbrModel.supportsArrowHead(item))$('#arrowHead').value=item.arrowHead==='sharp'?'sharp':'round';
     if (item.color) {
       $('#customColor').value = item.color;
       $$('#colorPalette button').forEach(button => button.classList.toggle('active', button.dataset.color.toLowerCase() === item.color.toLowerCase()));
@@ -409,6 +510,7 @@
       const result = await window.grabbr.writePngToClipboard(pngBytes);
       if (!result?.ok) throw new Error(result?.error || 'Het systeemklembord heeft de afbeelding niet geaccepteerd.');
       showToast(`Afbeelding gekopieerd (${result.width} × ${result.height} px)`);
+      await persistEditableProject('copy');
       if (result.afterCopy === 'close') {
         const closed = await window.grabbr.closeSelf();
         if (!closed?.ok) throw new Error(closed?.reason || 'De afbeelding is gekopieerd, maar het annotatievenster kon niet worden gesloten.');
@@ -432,7 +534,7 @@
     const format = appInfo.storage?.format||'png';
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
     const result = await window.grabbr.saveImage({ dataUrl: engine.exportDataUrl(format,(appInfo.storage?.jpegQuality||90)/100), suggestedName: `${engine.name}-${stamp}.${format === 'jpeg' ? 'jpg' : 'png'}`, format });
-    if (!result.canceled) showToast(`Opgeslagen als ${result.filePath.split(/[\\/]/).pop()}`);
+    if (!result.canceled) { if(currentHistoryId)await window.grabbr.updateHistory(currentHistoryId,{exportPath:result.filePath});await persistEditableProject('save',result.filePath);await loadHistory();showToast(`Opgeslagen als ${result.filePath.split(/[\\/]/).pop()}`); }
   }
 
   async function autoSaveCapture(baseName) {
@@ -442,6 +544,7 @@
       const result = await window.grabbr.autoSaveImage({ dataUrl: engine.exportDataUrl(format,(appInfo.storage?.jpegQuality||90)/100), baseName,format });
       if (result.saved) {
         appInfo.lastAutoSavedPath = result.filePath;
+        if(currentHistoryId)await window.grabbr.updateHistory(currentHistoryId,{exportPath:result.filePath});
         $('#statusText').textContent = `Automatisch opgeslagen · ${result.filePath.split(/[\\/]/).pop()}`;
         return true;
       }
@@ -452,9 +555,35 @@
     }
   }
 
-  function openTextDialog(callback) {
+  async function writeEditableProject(trigger,preferredBasePath=null){
+    if(!engine.image)return null;
+    const scene=engine.scene();
+    const result=await window.grabbr.saveProject({scene,sourceDataUrl:engine.originalDataUrl||engine.baseDataUrl,currentDataUrl:engine.baseDataUrl,previewDataUrl:engine.exportDataUrl('png'),name:engine.name,historyId:currentHistoryId,existingProjectPath:currentProjectPath,preferredBasePath,trigger});
+    if(result?.saved){currentProjectPath=result.projectPath;if(currentHistoryId)await window.grabbr.updateHistory(currentHistoryId,{projectPath:result.projectPath});await window.grabbr.updateAnnotationContext({historyId:currentHistoryId,projectPath:currentProjectPath});}
+    else if(result?.reason&&!['no-annotations','irrelevant-trigger'].includes(result.reason))throw new Error(result.reason);
+    return result;
+  }
+  function scheduleProjectAutosave(){if(!engine.image)return false;return projectAutosave.schedule(()=>writeEditableProject('autosave'));}
+  function persistEditableProject(trigger,preferredBasePath=null){return projectAutosave.commit(()=>writeEditableProject(trigger,preferredBasePath));}
+
+  async function loadHistory(){
+    const items=await window.grabbr.listHistory();$('#historyCount').textContent=String(items.length);const carousel=$('#historyCarousel');carousel.innerHTML='';
+    if(!items.length){carousel.innerHTML='<p class="history-empty">Nog geen screenshots in de lokale geschiedenis.</p>';return;}
+    for(const item of items){const button=document.createElement('button');button.type='button';button.className=`history-card${item.available&&(item.available.source||item.available.project)?'':' missing'}`;const image=document.createElement('img');if(item.previewDataUrl)image.src=item.previewDataUrl;image.alt='';const title=document.createElement('strong');title.textContent=item.name;const meta=document.createElement('small');meta.textContent=`${formatHistoryDate(item.capturedAt)} · ${item.captureType}`;button.append(image,title,meta);button.addEventListener('click',()=>openHistoryItem(item));button.addEventListener('contextmenu',event=>{event.preventDefault();showHistoryMenu(event,item);});carousel.append(button);}
+  }
+  async function openHistoryItem(item){
+    try{await projectAutosave.flush();}catch(error){showToast(`Actuele projectstatus kon niet worden opgeslagen: ${error.message}`,true);return{ok:false,reason:error.message};}
+    if(currentHistoryId&&item.id===currentHistoryId){showToast('Dit screenshot is al geopend; de actuele bewerkbare status blijft behouden.');return{ok:true,noOp:true};}
+    const result=await window.grabbr.openHistory(item.id);if(!result?.ok)showToast(result?.reason||'Screenshot kon niet worden geopend.',true);return result;
+  }
+  function applyCarouselPreference(expanded){const section=$('#recentScreenshots');section.classList.toggle('collapsed',!expanded);$('#toggleHistory').setAttribute('aria-expanded',String(expanded));$('#toggleHistory').firstChild.textContent=expanded?'▾ Recente screenshots ':'▴ Recente screenshots ';}
+  async function toggleHistory(){const expanded=$('#recentScreenshots').classList.contains('collapsed');applyCarouselPreference(expanded);const result=await window.grabbr.updateRecentScreenshotsExpanded(expanded);if(!result?.ok)showToast('Carouselvoorkeur kon niet worden opgeslagen.',true);setTimeout(()=>fitCanvas(false),180);}
+  function formatHistoryDate(value){const date=new Date(value);return Number.isNaN(date.getTime())?'Onbekend':new Intl.DateTimeFormat('nl-NL',{dateStyle:'short',timeStyle:'short'}).format(date);}
+  function showHistoryMenu(event,item){document.querySelector('.history-menu')?.remove();const menu=document.createElement('div');menu.className='history-menu';menu.style.left=`${Math.min(innerWidth-195,event.clientX)}px`;menu.style.top=`${Math.min(innerHeight-180,event.clientY)}px`;const actions=[['Openen',()=>openHistoryItem(item)],['Tonen in Finder/Verkenner',()=>window.grabbr.showHistory(item.id)],['Kopiëren',()=>window.grabbr.copyHistory(item.id)],['Verwijderen uit geschiedenis',async()=>{await window.grabbr.deleteHistory(item.id);await loadHistory();}]];for(const[label,action]of actions){const button=document.createElement('button');button.type='button';button.textContent=label;button.addEventListener('click',async()=>{menu.remove();const result=await action();if(result?.ok===false)showToast(result.reason||'Actie kon niet worden uitgevoerd.',true);});menu.append(button);}document.body.append(menu);setTimeout(()=>document.addEventListener('pointerdown',()=>menu.remove(),{once:true}),0);}
+
+  function openTextDialog(callback, initialText='') {
     pendingTextCallback = callback;
-    $('#textInput').value = '';
+    $('#textInput').value = initialText;
     $('#textModal').classList.remove('hidden');
     setTimeout(() => $('#textInput').focus(), 20);
   }
@@ -510,10 +639,12 @@
 
   function populateGrabbrSettings(){
     $('#hideGrabbrDuringCapture').checked=editingGeneral.hideGrabbrDuringCapture!==false;
+    $('#newScreenshotInNewWindow').checked=editingGeneral.newScreenshotInNewWindow!==false;
     $('#captureShadowEnabled').checked=editingCapture.windowShadow!==false;
     $('#filenamePattern').value=editingStorage.filenamePattern||'Grabbr-{date}-{time}-{type}';
     $('#outputFormat').value=editingStorage.format==='jpeg'?'jpeg':'png';$('#jpegQuality').value=editingStorage.jpegQuality||90;$('#jpegQualityValue').textContent=`${$('#jpegQuality').value}%`;
     $('#defaultStrokeWidth')._showValue?.(editingEditor.strokeWidth||7);$('#defaultFontSize')._showValue?.(editingEditor.fontSize||28);$('#defaultStepSize')._showValue?.(editingEditor.stepSize||44);$('#defaultAnnotationShadow').checked=editingEditor.annotationShadow===true;
+    $('#defaultArrowHead').value=editingEditor.arrowHead==='sharp'?'sharp':'round';
     $('#automaticUpdateCheck').checked=appInfo.updates?.automatic!==false;
     const version=appInfo.version||'';$('#currentVersion').textContent=version;$('#aboutVersion').textContent=version;
     $('#aboutPlatform').textContent=formatPlatform(appInfo.platform);$('#aboutArchitecture').textContent=formatArchitecture(appInfo.architecture);
@@ -523,9 +654,12 @@
   function showSettingsPanel(name){$$('.settings-nav button').forEach(b=>b.classList.toggle('active',b.dataset.settingsTarget===name));$$('.settings-panel').forEach(p=>p.classList.toggle('active',p.dataset.settingsPanel===name));}
   function updateOutputControls(){$('#jpegQualityRow').classList.toggle('hidden',$('#outputFormat').value!=='jpeg');updateFilenamePreview();}
   function updateFilenamePreview(){const format=$('#outputFormat').value;$('#filenamePreview').textContent=GrabbrFilenamePattern.filenameFromPattern($('#filenamePattern').value,{date:new Date(2026,10,27,9,30,15),type:'Venster',counter:1,format});}
-  function renderUpdateStatus(){const status=appInfo.updateStatus||{state:'idle',message:'Nog niet gecontroleerd.'};$('#updateStatus').textContent=status.message||'';$('#updateStatus').className=`update-status ${status.state||'idle'}`;$('#viewRelease').classList.toggle('hidden',status.state!=='available'||!status.url);}
+  function renderUpdateStatus(){const status=appInfo.updateStatus||{state:'idle',message:'Nog niet gecontroleerd.'},downloads=status.downloads,download=status.downloadStatus||{};$('#updateStatus').textContent=status.downloadError?`${status.message} Direct downloaden niet beschikbaar: ${status.downloadError}`:status.message||'';$('#updateStatus').className=`update-status ${status.state||'idle'}`;$('#viewRelease').classList.toggle('hidden',status.state!=='available'||!status.url);const supported=status.state==='available'&&downloads?.primary;$('#downloadUpdate').classList.toggle('hidden',!supported);$('#downloadUpdate').textContent=appInfo.platform==='darwin'?'Download voor macOS':appInfo.platform==='win32'?'Download voor Windows':'Download voor dit platform';$('#downloadPortable').classList.toggle('hidden',!(status.state==='available'&&downloads?.portable));$('#macDownloadNote').classList.toggle('hidden',!(supported&&appInfo.platform==='darwin'));const completed=download.state==='completed';$('#showDownloadedUpdate').classList.toggle('hidden',!completed);$('#openDownloadedUpdate').classList.toggle('hidden',!completed);$('#updateDownloadStatus').classList.toggle('hidden',!download.state);$('#updateDownloadStatus').textContent=download.state==='downloading'?`Downloaden… ${download.percent===null?'':`${download.percent}%`}`:download.message||download.state||'';}
   async function checkUpdatesNow(){const button=$('#checkUpdatesNow');button.disabled=true;try{const status=await window.grabbr.checkUpdatesNow();appInfo.updateStatus=status;renderUpdateStatus();}catch(error){appInfo.updateStatus={state:'error',message:`Updatecontrole mislukt: ${error.message}`};renderUpdateStatus();}finally{button.disabled=false;}}
   async function viewRelease(){const url=appInfo.updateStatus?.url;if(!url)return;const result=await window.grabbr.openRelease(url);if(!result?.ok)showToast(result?.reason||'Releasepagina kon niet worden geopend.',true);}
+  async function downloadUpdate(assetKey){const button=assetKey==='portable'?$('#downloadPortable'):$('#downloadUpdate');button.disabled=true;try{const result=await window.grabbr.downloadUpdate(assetKey);if(!result?.ok&&!result?.canceled)showToast(result?.reason||'Download mislukt.',true);}catch(error){showToast(`Download mislukt: ${error.message}`,true);}finally{button.disabled=false;}}
+  async function showDownloadedUpdate(){const result=await window.grabbr.showDownloadedUpdate();if(!result?.ok)showToast(result?.reason||'Bestand kon niet worden getoond.',true);}
+  async function openDownloadedUpdate(){const result=await window.grabbr.openDownloadedUpdate();if(!result?.ok)showToast(result?.reason||'Bestand kon niet worden geopend.',true);}
   async function viewGitHub(){const result=await window.grabbr.openGitHub();if(!result?.ok)showToast(result?.reason||'GitHub kon niet worden geopend.',true);}
   function formatPlatform(platform){return platform==='darwin'?'macOS':platform==='win32'?'Windows':platform==='linux'?'Linux':String(platform||'Onbekend');}
   function formatArchitecture(architecture){return architecture==='x64'?'x64':architecture==='arm64'?'arm64':String(architecture||'Onbekend');}
@@ -574,10 +708,10 @@
     event.preventDefault();
     const payload={
       shortcuts:{...editingShortcuts},
-      general:{startup:$('#startupEnabled').checked,afterCopy:$('#afterCopy').value,hideGrabbrDuringCapture:$('#hideGrabbrDuringCapture').checked},
+      general:{startup:$('#startupEnabled').checked,afterCopy:$('#afterCopy').value,hideGrabbrDuringCapture:$('#hideGrabbrDuringCapture').checked,recentScreenshotsExpanded:appInfo.general?.recentScreenshotsExpanded===true,newScreenshotInNewWindow:$('#newScreenshotInNewWindow').checked,lastCaptureMode},
       capture:{windowShadow:$('#captureShadowEnabled').checked},
       storage:{autoSave:$('#autoSaveEnabled').checked,directory:$('#storageDirectory').value,filenamePattern:$('#filenamePattern').value,format:$('#outputFormat').value,jpegQuality:Number($('#jpegQuality').value)},
-      editor:{strokeWidth:Number($('#defaultStrokeValue').dataset.value),fontSize:Number($('#defaultFontValue').dataset.value),stepSize:Number($('#defaultStepValue').dataset.value),annotationShadow:$('#defaultAnnotationShadow').checked},
+      editor:{strokeWidth:Number($('#defaultStrokeValue').dataset.value),fontSize:Number($('#defaultFontValue').dataset.value),stepSize:Number($('#defaultStepValue').dataset.value),annotationShadow:$('#defaultAnnotationShadow').checked,arrowHead:$('#defaultArrowHead').value},
       updates:{automatic:$('#automaticUpdateCheck').checked,lastCheckedAt:appInfo.updates?.lastCheckedAt||null,includePrereleases:false},
       recent:appInfo.recent||{}
     };
@@ -612,6 +746,7 @@
   }
 
   function handleKeys(event) {
+    if (event.defaultPrevented) return;
     if (!$('#settingsModal').classList.contains('hidden')) {
       if (event.key === 'Escape' && !event.target.classList.contains('hotkey-input')) closeSettings();
       return;
@@ -670,6 +805,12 @@
     const toast = $('#toast');
     toast.textContent = message; toast.classList.remove('hidden', 'error'); toast.classList.toggle('error', error);
     clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.add('hidden'), 3200);
+  }
+
+  function devDiagnostic(event,details={}){
+    if(appInfo.development!==true)return;
+    const safe={tool:details.tool,behavior:details.behavior,ready:details.ready,reason:details.reason,committed:details.committed,interaction:details.interaction,annotationCount:details.annotationCount,windowMode:details.windowMode,historyMode:details.historyMode,hasScene:details.hasScene,loadVersion:details.loadVersion,bitmapWidth:details.bitmapWidth,bitmapHeight:details.bitmapHeight};
+    console.debug(`[Grabbr editor] ${event}`,Object.fromEntries(Object.entries(safe).filter(([,value])=>value!==undefined)));
   }
 
   function formatShortcut(value) { return (value || '').replace('CommandOrControl', navigator.platform.includes('Mac') ? '⌘' : 'Ctrl').replaceAll('+', ' + '); }

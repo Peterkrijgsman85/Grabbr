@@ -10,12 +10,12 @@ test('laatste opgeslagen pad wordt persistent bijgehouden', () => {
   assert.match(main, /recent/);
 });
 
-test('laatste screenshot opent als nieuw annotatievenster zonder opnieuw autosaven', () => {
+test('laatste screenshot gebruikt de veilige open/reuse-flow zonder opnieuw autosaven', () => {
   const start = main.indexOf('async function openLastScreenshot()');
   const end = main.indexOf('function registerShortcuts', start);
   const body = main.slice(start, end);
   assert.match(body, /loadRecentScreenshot/);
-  assert.match(body, /createAnnotationWindow\(/);
+  assert.match(body, /openAnnotationPayload\(/);
   assert.match(body, /skipAutoSave: true/);
 });
 
