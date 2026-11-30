@@ -4,10 +4,10 @@ const { DEFAULT_FILENAME_PATTERN } = require('./filename-pattern.js');
 
 const DEFAULT_SETTINGS=Object.freeze({
   shortcuts:{...DEFAULT_SHORTCUTS},
-  general:{startup:false,afterCopy:'copy',hideGrabbrDuringCapture:true},
+  general:{startup:false,afterCopy:'copy',hideGrabbrDuringCapture:true,recentScreenshotsExpanded:false,newScreenshotInNewWindow:true,lastCaptureMode:'region'},
   capture:{windowShadow:true},
   storage:{autoSave:true,directory:null,filenamePattern:DEFAULT_FILENAME_PATTERN,format:'png',jpegQuality:90},
-  editor:{strokeWidth:7,fontSize:28,stepSize:44,annotationShadow:false},
+  editor:{strokeWidth:7,fontSize:28,stepSize:44,annotationShadow:false,arrowHead:'round'},
   updates:{automatic:true,lastCheckedAt:null,includePrereleases:false},
   recent:{lastSavedPath:null}
 });
@@ -22,7 +22,10 @@ function migrateSettings(raw={},defaultDirectory=null){
     general:{
       startup:raw.general?.startup===true||legacyStartup.openAtLogin===true,
       afterCopy:['copy','close','minimize'].includes(raw.general?.afterCopy)?raw.general.afterCopy:((raw.general?.closeAfterCopy===true||legacyAnnotation.closeAfterCopy===true)?'close':'copy'),
-      hideGrabbrDuringCapture:raw.general?.hideGrabbrDuringCapture!==false
+      hideGrabbrDuringCapture:raw.general?.hideGrabbrDuringCapture!==false,
+      recentScreenshotsExpanded:raw.general?.recentScreenshotsExpanded===true,
+      newScreenshotInNewWindow:raw.general?.newScreenshotInNewWindow!==false,
+      lastCaptureMode:['window','region','screen','ocr'].includes(raw.general?.lastCaptureMode)?raw.general.lastCaptureMode:'region'
     },
     capture:{windowShadow:raw.capture?.windowShadow!==false},
     storage:{
@@ -36,7 +39,8 @@ function migrateSettings(raw={},defaultDirectory=null){
       strokeWidth:bounded(raw.editor?.strokeWidth,1,200,7),
       fontSize:bounded(raw.editor?.fontSize,1,200,28),
       stepSize:bounded(raw.editor?.stepSize,1,200,44),
-      annotationShadow:raw.editor?.annotationShadow===true
+      annotationShadow:raw.editor?.annotationShadow===true,
+      arrowHead:raw.editor?.arrowHead==='sharp'?'sharp':'round'
     },
     updates:{automatic:raw.updates?.automatic!==false,lastCheckedAt:typeof raw.updates?.lastCheckedAt==='string'?raw.updates.lastCheckedAt:null,includePrereleases:raw.updates?.includePrereleases===true},
     recent:{lastSavedPath:typeof raw.recent?.lastSavedPath==='string'?raw.recent.lastSavedPath:null}

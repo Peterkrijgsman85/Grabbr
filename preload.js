@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('grabbr', {
   closeEmptyHome:()=>ipcRenderer.invoke('window:close-empty-home'),
   minimizeSelf:()=>ipcRenderer.invoke('window:minimize-self'),
   startRegionCapture: () => ipcRenderer.invoke('capture:start-region'),
+  startOcrCapture: () => ipcRenderer.invoke('capture:start-ocr'),
   hideGrabbrWindows:()=>ipcRenderer.invoke('capture:hide-grabbr-windows'),
   restoreGrabbrWindows:()=>ipcRenderer.invoke('capture:restore-grabbr-windows'),
   listSources: kind => ipcRenderer.invoke('capture:list-sources', kind),
@@ -26,8 +27,24 @@ contextBridge.exposeInMainWorld('grabbr', {
   autoSaveImage: payload => ipcRenderer.invoke('image:auto-save', payload),
   saveImage: payload => ipcRenderer.invoke('image:save', payload),
   showLastSaved: () => ipcRenderer.invoke('image:show-last'),
+  saveProject: payload => ipcRenderer.invoke('project:save', payload),
+  openProjectDialog: () => ipcRenderer.invoke('project:open-dialog'),
+  registerHistory: payload => ipcRenderer.invoke('history:register', payload),
+  updateHistory: (id, patch) => ipcRenderer.invoke('history:update', { id, patch }),
+  listHistory: () => ipcRenderer.invoke('history:list'),
+  openHistory: id => ipcRenderer.invoke('history:open', id),
+  showHistory: id => ipcRenderer.invoke('history:show', id),
+  copyHistory: id => ipcRenderer.invoke('history:copy', id),
+  deleteHistory: id => ipcRenderer.invoke('history:delete', id),
+  updateAnnotationContext: context => ipcRenderer.invoke('annotation:update-context', context),
+  updateRecentScreenshotsExpanded: expanded => ipcRenderer.invoke('settings:update-carousel', expanded),
+  updateLastCaptureMode: mode => ipcRenderer.invoke('settings:update-last-capture', mode),
+  completeAnnotationFlush: (token, result) => ipcRenderer.send('annotation:flush-complete', { token, result }),
   hideWindow: () => ipcRenderer.invoke('window:hide'),
   checkUpdatesNow: () => ipcRenderer.invoke('updates:check-now'),
+  downloadUpdate: assetKey => ipcRenderer.invoke('updates:download', assetKey),
+  showDownloadedUpdate: () => ipcRenderer.invoke('updates:show-downloaded'),
+  openDownloadedUpdate: () => ipcRenderer.invoke('updates:open-downloaded'),
   openRelease: url => ipcRenderer.invoke('updates:open-release', url),
   openGitHub: () => ipcRenderer.invoke('updates:open-github'),
   onOpenCapture: callback => {
@@ -46,4 +63,6 @@ contextBridge.exposeInMainWorld('grabbr', {
     return () => ipcRenderer.removeListener('settings:updated', listener);
   },
   onOpenSettings:callback=>{const listener=()=>callback();ipcRenderer.on('settings:open',listener);return()=>ipcRenderer.removeListener('settings:open',listener);}
+  ,onReplaceAnnotation:callback=>{const listener=(_event,payload)=>callback(payload);ipcRenderer.on('annotation:replace',listener);return()=>ipcRenderer.removeListener('annotation:replace',listener);}
+  ,onFlushAnnotation:callback=>{const listener=(_event,token)=>callback(token);ipcRenderer.on('annotation:flush-request',listener);return()=>ipcRenderer.removeListener('annotation:flush-request',listener);}
 });

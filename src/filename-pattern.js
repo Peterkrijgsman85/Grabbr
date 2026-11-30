@@ -22,7 +22,7 @@ function renderFilenamePattern(pattern=DEFAULT_FILENAME_PATTERN, context={}) {
   const rendered=String(pattern||DEFAULT_FILENAME_PATTERN).replace(/\{([a-z]+)\}/gi,(match,key)=> key.toLowerCase() in values ? values[key.toLowerCase()] : match);
   return sanitizeFilename(rendered);
 }
-function extensionForFormat(format) { return format === 'jpeg' ? '.jpg' : '.png'; }
+function extensionForFormat(format) { return format === 'jpeg' ? '.jpg' : format === 'grabbr' ? '.grabbr' : '.png'; }
 function filenameFromPattern(pattern, context={}) { return `${renderFilenamePattern(pattern,context)}${extensionForFormat(context.format)}`; }
 function filenameForAttempt(pattern,context={},attempt=1){
   const base=filenameFromPattern(pattern,{...context,counter:attempt});

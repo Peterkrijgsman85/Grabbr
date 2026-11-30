@@ -145,6 +145,8 @@
     return Boolean(item && ['arrow','line','rect','ellipse','text','step'].includes(item.type));
   }
 
+  function supportsArrowHead(item) { return item?.type === 'arrow'; }
+
   function duplicateAnnotation(item, dx = 16, dy = 16, id = null) {
     if (!item) return null;
     const duplicate = translateAnnotation(item, dx, dy);
@@ -171,5 +173,5 @@
     canRedo() { return this.index >= 0 && this.index < this.items.length - 1; }
   }
 
-  return { normalizeRect, rectContains, annotationBounds, hitTest, mapClientToDocument, resizeHandles, hitResizeHandle, resizeAnnotation, translateAnnotation, supportsStrokeWidth, supportsFontSize, supportsAnnotationShadow, duplicateAnnotation, deepClone, History };
+  return { normalizeRect, rectContains, annotationBounds, hitTest, mapClientToDocument, resizeHandles, hitResizeHandle, resizeAnnotation, translateAnnotation, supportsStrokeWidth, supportsFontSize, supportsAnnotationShadow, supportsArrowHead, duplicateAnnotation, deepClone, History };
 });

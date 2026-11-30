@@ -10,6 +10,7 @@
   let current = null;
   let dragging = false;
   let ratio = window.devicePixelRatio || 1;
+  let displayId = null;
 
   function normalize(a, b) {
     return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) };
@@ -79,7 +80,7 @@
     out.drawImage(background,
       rect.x * sourceScaleX, rect.y * sourceScaleY, rect.width * sourceScaleX, rect.height * sourceScaleY,
       0, 0, output.width, output.height);
-    window.grabbrOverlay.complete({dataUrl:output.toDataURL('image/png'),coordinateSpace:{bitmapWidth:output.width,bitmapHeight:output.height,logicalWidth:rect.width,logicalHeight:rect.height}});
+    window.grabbrOverlay.complete({dataUrl:output.toDataURL('image/png'),displayId,coordinateSpace:{bitmapWidth:output.width,bitmapHeight:output.height,logicalWidth:rect.width,logicalHeight:rect.height,scaleFactorX:sourceScaleX,scaleFactorY:sourceScaleY}});
   }
 
   function cancelSelection() {
@@ -117,6 +118,7 @@
   window.addEventListener('resize', resize);
 
   window.grabbrOverlay.onInitialize(payload => {
+    displayId=payload.displayId||null;
     const image = new Image();
     image.onload = () => { background = image; resize(); };
     image.src = payload.image;
