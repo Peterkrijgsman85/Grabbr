@@ -3,23 +3,29 @@ Datum: 2026-12-01
 
 UITGEVOERD IN DEZE BOUWOMGEVING
 
-1. npm ci --ignore-scripts --no-audit --no-fund
-   RESULTAAT: GEBLOKKEERD
-   De sandbox-packageproxy retourneerde HTTP 403 voor electron@45.4.1. Daardoor kon de volledige dependencyboom niet worden opgehaald en kon package-lock.json hier niet volledig worden gegenereerd.
+1. Gerichte 0.7.8-releasegates
+   RESULTAAT: 3/3 GESLAAGD
+   De bijgewerkte tests controleren Modern/Klassiek, legacy migratie van round/sharp, copy/paste, schaalgedrag via de publieke geometriefuncties, versie 0.7.8 en exact gepinde builddependencies.
 
-2. npm run check
+2. Audit van tests op vergelijkbare verouderde verwachtingen
+   RESULTAAT: GESLAAGD
+   Geen overige exacte 0.7.7-versieasserties, width * 4.1-renderconstanten of round/sharp als actuele pijlstijl gevonden. Historische migratietests en changelogsecties voor oudere versies zijn bewust behouden.
+
+3. npm run check
    RESULTAAT: GESLAAGD
    Alle JavaScript-syntaxcontroles zijn zonder fouten voltooid.
 
-3. Functionele/regressietests zonder de bewuste package-lock-releasegate
-   RESULTAAT: 395/395 GESLAAGD
-   Dit omvat alle eerdere 0.7.8-regressies plus echte Chromium renderer/DOM-integratietests voor de propertymatrix van alle actieve tools en geselecteerde annotatietypen, hidden/disabled-state, toolwisseling en project/history-reopen zonder stale controls.
+4. npm ci --ignore-scripts --no-audit --no-fund
+   RESULTAAT: GEBLOKKEERD IN DEZE SANDBOX
+   De sandbox-packageproxy retourneert HTTP 403 voor npm-pakketten. De meegeleverde package-lock.json uit de beschikbare 0.7.8-source bevat alleen rootmetadata; de releasegate blijft dit terecht blokkeren en is niet omzeild of afgezwakt.
 
-4. package-lock-releasegate
-   RESULTAAT: BEWUST BLOKKEREND
-   De test bevestigt dat de meegeleverde package-lock.json alleen de rootmetadata bevat en nog lokaal moet worden gegenereerd. De gate en de bestaande lokale helpers zijn niet omzeild of afgezwakt.
+5. Volledige npm test
+   RESULTAAT: 398/398 FUNCTIONELE TESTS GESLAAGD; PACKAGE-LOCK-RELEASEGATE BLOKKEERT BEWUST
+   De volledige suite telt 399 tests. De gecorrigeerde regressietests slagen; alleen tests/package-lock.test.js faalt zolang de volledige, extern gegenereerde dependencyboom niet in package-lock.json staat.
 
-VEREISTE LOKALE EINDVALIDATIE
+VEREISTE EINDVALIDATIE MET DE REEDS OP GITHUB GEVALIDEERDE LOCKFILE
+
+Gebruik de volledige package-lock.json uit de releasecommit waarvoor npm ci in GitHub Actions al slaagde, of genereer hem lokaal met:
 
 macOS: dubbelklik generate-lockfile-macos.command
 Windows: dubbelklik generate-lockfile-windows.bat
@@ -31,6 +37,4 @@ De helper voert achtereenvolgens uit:
 - npm test uitvoeren;
 - npm run check uitvoeren.
 
-Pas na SUCCESS is de lokaal gegenereerde package-lock.json geschikt voor de definitieve develop-branch/releasegate.
-
-Deze oplevering bevat uitsluitend development-source: geen .app, .dmg, .exe, tag of GitHub-release.
+Pas na SUCCESS is de source geschikt voor de definitieve develop-branch/releasegate. Deze oplevering bevat uitsluitend source: geen .app, .dmg, .exe, tag of GitHub-release.
