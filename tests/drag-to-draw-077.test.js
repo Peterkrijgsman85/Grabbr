@@ -1,9 +1,9 @@
 const test=require('node:test');const assert=require('node:assert/strict');
-const model=require('../src/model.js');const obscure=require('../src/obscure-render.js');const coordinates=require('../src/coordinate-space.js');const annotationIds=require('../src/annotation-ids.js');
+const model=require('../src/model.js');const obscure=require('../src/obscure-render.js');const coordinates=require('../src/coordinate-space.js');const annotationIds=require('../src/annotation-ids.js');const arrowStyle=require('../src/arrow-style.js');
 
 function loadEngine(){
   const windowHandlers={};
-  global.window={GrabbrModel:model,GrabbrObscureRender:obscure,GrabbrCoordinateSpace:coordinates,GrabbrAnnotationIds:annotationIds,addEventListener:(name,handler)=>{windowHandlers[name]=handler;}};
+  global.window={GrabbrModel:model,GrabbrObscureRender:obscure,GrabbrCoordinateSpace:coordinates,GrabbrAnnotationIds:annotationIds,GrabbrArrowStyle:arrowStyle,addEventListener:(name,handler)=>{windowHandlers[name]=handler;}};
   delete require.cache[require.resolve('../src/canvas-engine.js')];require('../src/canvas-engine.js');
   return{CanvasEngine:global.window.CanvasEngine,windowHandlers};
 }

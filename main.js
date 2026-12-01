@@ -6,7 +6,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { DEFAULTS, validateSettings } = require('./src/hotkeys.js');
-const { isSupportedPlatform, loginItemOptions, normalizeState } = require('./src/startup.js');
+const { isSupportedPlatform, loginItemOptions, normalizeState, shouldStartHidden } = require('./src/startup.js');
 const { isOwnSourceName, filterExternalSources } = require('./src/capture-policy.js');
 const { detectClipboardCapabilities, writePngToSystemClipboard } = require('./src/system-clipboard.js');
 const { WindowRegistry } = require('./src/window-registry.js');
@@ -15,6 +15,7 @@ const { buildTrayTemplate } = require('./src/tray-menu.js');
 const { loadRecentScreenshot } = require('./src/recent-screenshot.js');
 const { WindowLifecyclePolicy } = require('./src/window-lifecycle.js');
 const { migrateSettings } = require('./src/settings-schema.js');
+const { normalizePersonalPresets } = require('./src/color-presets.js');
 const { filenameFromPattern, filenameForAttempt } = require('./src/filename-pattern.js');
 const { isCheckDue, normalizeRepository, isSafeReleaseUrl, isSafeRepositoryUrl } = require('./src/update-check.js');
 const { checkForUpdate } = require('./src/update-service.js');
@@ -26,6 +27,7 @@ const { completeOcrSelection } = require('./src/ocr-flow-controller.js');
 const { showNativeNotification } = require('./src/native-notification.js');
 const { acquireSingleInstance, focusWindow } = require('./src/single-instance.js');
 const { ShortcutManager } = require('./src/shortcut-manager.js');
+const { CaptureActionDispatcher } = require('./src/capture-action-dispatcher.js');
 const { HistoryStore } = require('./src/history-store.js');
 const { encodeProject, decodeProject, bufferToDataUrl } = require('./src/project-format.js');
 const { projectDecision } = require('./src/project-policy.js');
@@ -50,7 +52,7 @@ let startup = { openAtLogin: false };
 let annotation = { ...DEFAULT_ANNOTATION_SETTINGS };
 let general = { hideGrabbrDuringCapture: true, recentScreenshotsExpanded: false, newScreenshotInNewWindow: true, lastCaptureMode: 'region' };
 let captureSettings = { windowShadow: true };
-let editorSettings = { strokeWidth: 7, fontSize: 28, stepSize: 44, annotationShadow: false, arrowHead: 'round' };
+let editorSettings = { strokeWidth: 7, fontSize: 28, stepSize: 44, blurRadius: 14, pixelBlockSize: 12, annotationShadow: false, arrowStyle: 'modern', colorPresets: [] };
 let recent = { lastSavedPath: null };
 let updates = { automatic: true, lastCheckedAt: null, includePrereleases: false };
 let updateStatus = { state: 'idle', message: 'Nog niet gecontroleerd.' };
@@ -70,6 +72,7 @@ let runtimeReady = false;
 let deferredSecondInstance = null;
 let lastActiveAnnotationWindow = null;
 const annotationFlushWaiters = new Map();
+const captureActionDispatcher = new CaptureActionDispatcher();
 let quitFlushInProgress = false;
 let quitFlushComplete = false;
 
@@ -95,7 +98,7 @@ async function loadSettings() {
     storage = { autoSave: true, directory: defaultDirectory };
     startup = { openAtLogin: false };
     annotation = { ...DEFAULT_ANNOTATION_SETTINGS };
-    general={startup:false,afterCopy:'copy',hideGrabbrDuringCapture:true,recentScreenshotsExpanded:false,newScreenshotInNewWindow:true,lastCaptureMode:'region'}; captureSettings={windowShadow:true}; editorSettings={strokeWidth:7,fontSize:28,stepSize:44,annotationShadow:false,arrowHead:'round'}; updates={automatic:true,lastCheckedAt:null,includePrereleases:false};
+    general={startup:false,afterCopy:'copy',hideGrabbrDuringCapture:true,recentScreenshotsExpanded:false,newScreenshotInNewWindow:true,lastCaptureMode:'region'}; captureSettings={windowShadow:true}; editorSettings={strokeWidth:7,fontSize:28,stepSize:44,blurRadius:14,pixelBlockSize:12,annotationShadow:false,arrowStyle:'modern',colorPresets:[]}; updates={automatic:true,lastCheckedAt:null,includePrereleases:false};
     recent = { lastSavedPath: null };
   }
   await fs.mkdir(storage.directory, { recursive: true }).catch(() => {});
@@ -166,7 +169,7 @@ async function startUpdateDownload(event,assetKey='primary'){
   return new Promise(resolve=>{
     const onWillDownload=(_downloadEvent,item)=>{
       clearTimeout(timeout);
-      const initialChain=item.getURLChain?.()||[item.getURL?.()];if(!initialChain.includes(asset.url)){item.cancel();resolve({ok:false,reason:'Onverwachte download-URL geblokkeerd.'});return;}
+      const initialChain=[item.getURL?.(),...(item.getURLChain?.()||[])].filter(Boolean);if(!initialChain.includes(asset.url)){item.cancel();resolve({ok:false,reason:'Onverwachte download-URL geblokkeerd.'});return;}
       observeDownloadItem(item,{destination,onStatus:updateDownloadStatus}).then(done=>{downloadedUpdatePath=done.filePath;resolve(done);}).catch(error=>resolve({ok:false,reason:error.message}));
     };
     const timeout=setTimeout(()=>{ses.removeListener('will-download',onWillDownload);resolve({ok:false,reason:'De download kon niet worden gestart.'});},10000);
@@ -248,19 +251,20 @@ function windowOptions(title) {
   return options;
 }
 
-function createWindow() {
-  mainWindow = new BrowserWindow(windowOptions('Grabbr'));
-  mainWindow.loadFile(path.join(__dirname, 'src', 'index.html'), { query: { mode: 'home' } });
-  mainWindow.setContentProtection(general.hideGrabbrDuringCapture);
-  mainWindow.once('ready-to-show', () => mainWindow.show());
-  mainWindow.on('close', event => {
+function createWindow({ startHidden = false } = {}) {
+  const win = new BrowserWindow(windowOptions('Grabbr'));
+  mainWindow = win;
+  win.loadFile(path.join(__dirname, 'src', 'index.html'), { query: { mode: 'home' } });
+  win.setContentProtection(general.hideGrabbrDuringCapture);
+  win.once('ready-to-show', () => { if (!startHidden && !regionContext && !overlayWindows.size && !win.isDestroyed()) win.show(); });
+  win.on('close', event => {
     if (!app.isQuitting && tray) {
       event.preventDefault();
-      mainWindow.hide();
+      win.hide();
     }
   });
-  mainWindow.on('closed', () => { mainWindow = null; });
-  return mainWindow;
+  win.on('closed', () => { captureActionDispatcher.clear(win); if(mainWindow===win)mainWindow = null; });
+  return win;
 }
 
 function annotationPayload(payload) {
@@ -364,6 +368,11 @@ function ensureMainWindow() {
   return mainWindow;
 }
 
+function handleAppActivate() {
+  if (regionContext || overlayWindows.size) return false;
+  return lifecyclePolicy.activateMainWindow(mainWindow,ensureMainWindow);
+}
+
 function activeGrabbrWindow() {
   const focused = BrowserWindow.getFocusedWindow();
   if (focused && (focused === mainWindow || annotationWindows.has(focused))) return focused;
@@ -382,13 +391,14 @@ function showCapture(mode = 'window') {
     });
     return;
   }
-  const host = activeGrabbrWindow();
   if (mode === 'region') {
-    beginRegionCapture(host).catch(error => notifyCaptureError(error, host));
+    const focused=BrowserWindow.getFocusedWindow();
+    const requester=focused&&(focused===mainWindow||focused===settingsWindow||annotationWindows.has(focused))?focused:(mainWindow&&!mainWindow.isDestroyed()?mainWindow:null);
+    beginRegionCapture(requester).catch(error => notifyCaptureError(error, requester));
     return;
   }
-  host.show(); host.focus();
-  host.webContents.send('capture:open', mode);
+  const host = activeGrabbrWindow();
+  captureActionDispatcher.dispatch(host,mode);
 }
 
 function notifyCaptureError(error, target = mainWindow) {
@@ -566,7 +576,8 @@ async function beginRegionCapture(requester = activeGrabbrWindow(), action = 'ca
   const displays = screen.getAllDisplays();
   const requesterWasVisible=Boolean(requester?.isVisible());
   const hiddenWindows=[];
-  if(general.hideGrabbrDuringCapture){
+  const mustHideGrabbr=action==='ocr'||general.hideGrabbrDuringCapture;
+  if(mustHideGrabbr){
     for(const win of [mainWindow,settingsWindow,...annotationWindows.values()]) if(win&&!win.isDestroyed()&&win.isVisible()){hiddenWindows.push(win);win.hide();}
   }
   regionContext = { requester, wasVisible: requesterWasVisible, hiddenWindows, action };
@@ -632,6 +643,9 @@ if (instanceController.acquired) app.whenReady().then(async () => {
   await loadSettings();
   historyStore=new HistoryStore(path.join(app.getPath('userData'),'history'),fs,50);await historyStore.init();
   shortcutManager=new ShortcutManager(globalShortcut,{ window: () => showCapture('window'), region: () => showCapture('region'), screen: () => showCapture('screen'), ocr: () => showCapture('ocr') },validateSettings);shortcutManager.markReady();
+  const loginOptions=isSupportedPlatform(process.platform)?loginItemOptions(process.platform,process.execPath,startup.openAtLogin):null;
+  const launchState=isSupportedPlatform(process.platform)?(process.platform==='win32'?app.getLoginItemSettings({path:loginOptions.path,args:loginOptions.args}):app.getLoginItemSettings()):{};
+  const startHidden=shouldStartHidden(process.platform,process.argv,launchState,startup.openAtLogin);
   const startupResult = applyStartupPreference(startup.openAtLogin);
   if (!startupResult.ok && startup.openAtLogin) console.warn(startupResult.reason);
   if (isMac) app.dock?.setIcon(path.join(__dirname, 'assets', 'icon.png'));
@@ -647,7 +661,7 @@ if (instanceController.acquired) app.whenReady().then(async () => {
       console.error('Capturebron kon niet worden voorbereid:', error); callback(null);
     }
   });
-  createWindow(); createTray(); registerShortcuts(shortcuts);
+  createWindow({startHidden}); createTray(); registerShortcuts(shortcuts);
   runtimeReady=true;
   const pendingInstance=instanceController.consumePending();if(pendingInstance)focusOrOpenSecondInstance(pendingInstance);
   if(deferredSecondInstance){const details=deferredSecondInstance;deferredSecondInstance=null;focusOrOpenSecondInstance(details);}
@@ -655,7 +669,7 @@ if (instanceController.acquired) app.whenReady().then(async () => {
   const commandLineProject=process.argv.find(value=>typeof value==='string'&&value.toLowerCase().endsWith('.grabbr'));if(commandLineProject)await openProjectFile(commandLineProject);
   setTimeout(() => performUpdateCheck({ manual: false }), 2500).unref?.();
   setInterval(() => performUpdateCheck({ manual: false }), 60 * 60 * 1000).unref?.();
-  app.on('activate', () => { lifecyclePolicy.activateExistingMainWindow(mainWindow); });
+  app.on('activate',handleAppActivate);
   const displaysChanged=()=>{if(overlayWindows.size){closeAllOverlays();restoreRegionRequester();notifyCaptureError(new Error('De beeldschermindeling is gewijzigd. Start de gebiedsselectie opnieuw.'));}};
   screen.on('display-added',displaysChanged);screen.on('display-removed',displaysChanged);screen.on('display-metrics-changed',displaysChanged);
 });
@@ -729,6 +743,7 @@ ipcMain.handle('settings:update-annotation', async (_event, next) => {
   return { ok: true, annotation: { ...annotation } };
 });
 ipcMain.handle('settings:update-carousel',async(_event,expanded)=>{general.recentScreenshotsExpanded=expanded===true;await saveSettings();broadcastSettings();return{ok:true,expanded:general.recentScreenshotsExpanded};});
+ipcMain.handle('settings:update-color-presets',async(_event,presets)=>{editorSettings={...editorSettings,colorPresets:normalizePersonalPresets(presets)};await saveSettings();broadcastSettings();return{ok:true,colorPresets:[...editorSettings.colorPresets]};});
 ipcMain.handle('settings:update-last-capture',async(_event,mode)=>{if(!['window','region','screen','ocr'].includes(mode))return{ok:false,reason:'Onbekende capturemodus.'};general.lastCaptureMode=mode;await saveSettings();broadcastSettings();return{ok:true,mode};});
 ipcMain.handle('settings:update-all',async(_event,next)=>{
   const shortcutResult=registerShortcuts(next.shortcuts||shortcuts); if(!shortcutResult.ok)return shortcutResult;

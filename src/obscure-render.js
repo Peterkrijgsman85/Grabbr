@@ -6,9 +6,24 @@
   'use strict';
 
   const clamp = (value, minimum, maximum) => Math.max(minimum, Math.min(maximum, value));
+  const INTENSITY = Object.freeze({
+    blur: Object.freeze({ property: 'blurRadius', minimum: 2, maximum: 40, defaultValue: 14 }),
+    pixelate: Object.freeze({ property: 'pixelBlockSize', minimum: 3, maximum: 40, defaultValue: 12 })
+  });
 
-  function obscureRenderPlan(type, canvasRect, margin, imageSize) {
-    if (!['blur', 'pixelate'].includes(type)) throw new TypeError('Onbekend obscure-type.');
+  function intensityDefinition(type) {
+    const definition=INTENSITY[type];
+    if(!definition)throw new TypeError('Onbekend obscure-type.');
+    return definition;
+  }
+
+  function normalizeObscureIntensity(type,value) {
+    const definition=intensityDefinition(type),number=Number(value);
+    return Number.isFinite(number)?clamp(Math.round(number),definition.minimum,definition.maximum):definition.defaultValue;
+  }
+
+  function obscureRenderPlan(type, canvasRect, margin, imageSize, intensity) {
+    intensityDefinition(type);
     if (!canvasRect || !imageSize || imageSize.width <= 0 || imageSize.height <= 0) return null;
 
     const documentRect = {
@@ -27,14 +42,14 @@
     const source = { x: left, y: top, width, height };
     const destination = { x: left + margin, y: top + margin, width, height };
     if (type === 'pixelate') {
-      const blockSize = Math.max(5, Math.min(18, Math.round(Math.min(width, height) / 12)));
+      const blockSize = normalizeObscureIntensity(type,intensity);
       return {
         type, source, destination, blockSize,
         sampleSize: { width: Math.max(1, Math.ceil(width / blockSize)), height: Math.max(1, Math.ceil(height / blockSize)) }
       };
     }
 
-    const blurRadius = Math.max(7, Math.min(24, width / 12));
+    const blurRadius = normalizeObscureIntensity(type,intensity);
     const padding = Math.ceil(blurRadius * 2);
     const expandedLeft = Math.max(0, left - padding);
     const expandedTop = Math.max(0, top - padding);
@@ -51,5 +66,5 @@
     };
   }
 
-  return { obscureRenderPlan };
+  return { INTENSITY, intensityDefinition, normalizeObscureIntensity, obscureRenderPlan };
 });

@@ -9,8 +9,9 @@ function observeDownloadItem(item,{destination,onStatus=()=>{},allowedUrl=isAllo
   return new Promise((resolve,reject)=>{
     let settled=false;
     const fail=reason=>{if(settled)return;settled=true;try{item.cancel?.();}catch{}const error=reason instanceof Error?reason:new Error(String(reason));onStatus({state:'error',message:error.message});reject(error);};
-    item.on('updated',(_event,state)=>{const chain=item.getURLChain?.()||[];if(chain.some(url=>!allowedUrl(url)))return fail(new Error('Downloadredirect naar een niet-toegestane host geblokkeerd.'));if(state==='interrupted')return fail(new Error('Download is onderbroken.'));onStatus({state:state==='progressing'?'downloading':state,filePath:destination,...progressPayload(item.getReceivedBytes?.(),item.getTotalBytes?.())});});
-    item.once('done',(_event,state)=>{if(settled)return;if(state==='completed'){settled=true;const result={ok:true,state:'completed',message:'Download voltooid.',filePath:destination,...progressPayload(item.getReceivedBytes?.(),item.getTotalBytes?.())};onStatus(result);resolve(result);}else if(state==='cancelled')fail(new Error('Download geannuleerd.'));else fail(new Error(`Download mislukt: ${state}.`));});
+    const redirectsAreSafe=()=>{const chain=item.getURLChain?.()||[];return chain.every(url=>allowedUrl(url));};
+    item.on('updated',(_event,state)=>{if(!redirectsAreSafe())return fail(new Error('Downloadredirect naar een niet-toegestane host geblokkeerd.'));if(state==='interrupted')return fail(new Error('Download is onderbroken.'));onStatus({state:state==='progressing'?'downloading':state,filePath:destination,...progressPayload(item.getReceivedBytes?.(),item.getTotalBytes?.())});});
+    item.once('done',(_event,state)=>{if(settled)return;if(!redirectsAreSafe())return fail(new Error('Downloadredirect naar een niet-toegestane host geblokkeerd.'));if(state==='completed'){settled=true;const result={ok:true,state:'completed',message:'Download voltooid.',filePath:destination,...progressPayload(item.getReceivedBytes?.(),item.getTotalBytes?.())};onStatus(result);resolve(result);}else if(state==='cancelled')fail(new Error('Download geannuleerd.'));else fail(new Error(`Download mislukt: ${state}.`));});
   });
 }
 module.exports={progressPayload,validateDestination,observeDownloadItem};

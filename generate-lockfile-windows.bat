@@ -7,7 +7,7 @@ if errorlevel 1 (
   goto :failed
 )
 
-echo Grabbr 0.7.7 - volledige lokale lockfile-validatie
+echo Grabbr 0.7.8 - volledige lokale lockfile-validatie
 echo Bronmap: %CD%
 echo.
 

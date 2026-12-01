@@ -6,6 +6,7 @@ const model=require('../src/model.js');
 const obscure=require('../src/obscure-render.js');
 const coordinates=require('../src/coordinate-space.js');
 const annotationIds=require('../src/annotation-ids.js');
+const arrowStyle=require('../src/arrow-style.js');
 const {encodeProject,decodeProject}=require('../src/project-format.js');
 
 const PNG='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lb6PmwAAAABJRU5ErkJggg==';
@@ -49,7 +50,7 @@ function pointer(type,x,y,id=1,buttons=1){return{type,button:0,buttons,pointerId
 
 async function harness(){
   const windowTarget=new EventTarget();
-  global.window=Object.assign(windowTarget,{GrabbrModel:model,GrabbrObscureRender:obscure,GrabbrCoordinateSpace:coordinates,GrabbrAnnotationIds:annotationIds});
+  global.window=Object.assign(windowTarget,{GrabbrModel:model,GrabbrObscureRender:obscure,GrabbrCoordinateSpace:coordinates,GrabbrAnnotationIds:annotationIds,GrabbrArrowStyle:arrowStyle});
   global.Image=FakeImage;
   global.document={createElement:tag=>tag==='canvas'?new FakeCanvas():{}};
   delete require.cache[require.resolve('../src/canvas-engine.js')];

@@ -21,7 +21,7 @@ test('streamfallback past cursor never toe vóór het videoframe', () => {
 });
 
 test('editor en selectie-overlay gebruiken native content protection', () => {
-  assert.match(main, /mainWindow\.setContentProtection\(general\.hideGrabbrDuringCapture\)/);
+  assert.match(main, /win\.setContentProtection\(general\.hideGrabbrDuringCapture\)/);
   assert.match(main, /overlayWindow\.setContentProtection\(true\)/);
   assert.match(main, /title: 'Grabbr selectie'/);
 });

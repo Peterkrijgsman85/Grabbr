@@ -3,8 +3,8 @@
 class ProjectAutosaveQueue {
   constructor(options = {}) {
     this.delay = Number.isFinite(options.delay) ? Math.max(0, options.delay) : 180;
-    this.setTimer = options.setTimer || setTimeout;
-    this.clearTimer = options.clearTimer || clearTimeout;
+    this.setTimer = options.setTimer || ((callback, delay) => setTimeout(callback, delay));
+    this.clearTimer = options.clearTimer || (timer => clearTimeout(timer));
     this.onError = options.onError || (() => {});
     this.timer = null;
     this.pending = null;

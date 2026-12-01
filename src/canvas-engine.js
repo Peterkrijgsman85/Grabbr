@@ -5,6 +5,7 @@
   const O = window.GrabbrObscureRender;
   const S = window.GrabbrCoordinateSpace;
   const I = window.GrabbrAnnotationIds;
+  const A = window.GrabbrArrowStyle;
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
   const TOOL_BEHAVIORS = Object.freeze({
     select:'selection', arrow:'drag', rect:'drag', ellipse:'drag', line:'drag', pen:'drag',
@@ -31,7 +32,7 @@
       this.annotationIds = new Set();
       this.selectedIndex = -1;
       this.tool = 'select';
-      this.style = { color: '#765cff', width: 7, fontSize: 28, stepSize: 44, annotationShadow: false, arrowHead: 'round' };
+      this.style = { color: '#765cff', width: 7, fontSize: 28, stepSize: 44, blurRadius: O.normalizeObscureIntensity('blur'), pixelBlockSize: O.normalizeObscureIntensity('pixelate'), annotationShadow: false, arrowStyle: 'modern' };
       this.shadow = { enabled: true };
       this.margin = 0;
       this.draft = null;
@@ -122,11 +123,14 @@
 
     setTool(tool) {
       if(!CanvasEngine.supportsTool(tool))return false;
+      const changed=this.tool!==tool;
       this.tool = tool;
+      if(changed&&this.selectedIndex>=0){this.selectedIndex=-1;this.notifySelection();}
       this.draft = null;
       if (tool !== 'crop') this.cropRect = null;
       this.canvas.style.cursor = tool === 'select' ? 'default' : tool === 'text' ? 'text' : 'crosshair';
       this.callbacks.onDiagnostic?.('tool-activation',{tool,behavior:CanvasEngine.toolBehavior(tool),ready:this.isReady()});
+      this.callbacks.onToolChange?.(tool);
       this.render();
       return true;
     }
@@ -136,8 +140,10 @@
       if (Number.isFinite(next.strokeWidth)) this.style.width=next.strokeWidth;
       if (Number.isFinite(next.fontSize)) this.style.fontSize=next.fontSize;
       if (Number.isFinite(next.stepSize)) this.style.stepSize=next.stepSize;
-      if (typeof next.annotationShadow==='boolean') this.style.annotationShadow=next.annotationShadow;
-      if (next.arrowHead==='round'||next.arrowHead==='sharp') this.style.arrowHead=next.arrowHead;
+      this.style.blurRadius=O.normalizeObscureIntensity('blur',next.blurRadius??this.style.blurRadius);
+      this.style.pixelBlockSize=O.normalizeObscureIntensity('pixelate',next.pixelBlockSize??this.style.pixelBlockSize);
+      if (typeof next.annotationShadow==='boolean') this.style.annotationShadow=next.annotationShadow===true;
+      this.style.arrowStyle=A.normalizeArrowStyle(next.arrowStyle,next.arrowHead);
     }
     setShadowEnabled(enabled, commit = true) {
       if (this.shadow.enabled === Boolean(enabled)) return false;
@@ -151,6 +157,13 @@
       return this.selectedIndex >= 0 ? this.annotations[this.selectedIndex] || null : null;
     }
 
+    styleSnapshot(){return M.deepClone(this.style);}
+
+    getObscureIntensity(type) {
+      const item=this.getSelectedAnnotation(),property=O.intensityDefinition(type).property;
+      return O.normalizeObscureIntensity(type,item?.type===type?item[property]:this.style[property]);
+    }
+
     notifySelection() {
       const item = this.getSelectedAnnotation();
       this.callbacks.onSelection?.(Boolean(item), item ? M.deepClone(item) : null);
@@ -160,15 +173,17 @@
       const item = this.getSelectedAnnotation();
       if (!item) return false;
       let changed = false;
-      if (next.color && item.color !== next.color) { item.color = next.color; changed = true; }
+      if (next.color && M.supportsColor(item) && item.color !== next.color) { item.color = next.color; changed = true; }
       if (Number.isFinite(next.width) && M.supportsStrokeWidth(item) && item.width !== next.width) { item.width = next.width; changed = true; }
       if (Number.isFinite(next.fontSize) && M.supportsFontSize(item) && item.fontSize !== next.fontSize) { item.fontSize = next.fontSize; item.width = 0; changed = true; }
       if (Number.isFinite(next.stepSize) && item.type==='step') {
         const radius=Math.max(.5,next.stepSize/2);
         if(item.radius!==radius){ item.radius=radius; item.fontSize=Math.max(1,radius*1.15); changed=true; }
       }
-      if (typeof next.annotationShadow==='boolean' && M.supportsAnnotationShadow(item) && item.annotationShadow!==next.annotationShadow) { item.annotationShadow=next.annotationShadow; changed=true; }
-      if ((next.arrowHead==='round'||next.arrowHead==='sharp') && M.supportsArrowHead(item) && item.arrowHead!==next.arrowHead) { item.arrowHead=next.arrowHead; changed=true; }
+      if (Number.isFinite(Number(next.blurRadius)) && item.type==='blur') { const value=O.normalizeObscureIntensity('blur',next.blurRadius);if(item.blurRadius!==value){item.blurRadius=value;changed=true;} }
+      if (Number.isFinite(Number(next.pixelBlockSize)) && item.type==='pixelate') { const value=O.normalizeObscureIntensity('pixelate',next.pixelBlockSize);if(item.pixelBlockSize!==value){item.pixelBlockSize=value;changed=true;} }
+      if (typeof next.annotationShadow==='boolean' && M.supportsAnnotationShadow(item)) { const enabled=next.annotationShadow===true;if(item.annotationShadow!==enabled){item.annotationShadow=enabled;changed=true;} }
+      if ((next.arrowStyle==='modern'||next.arrowStyle==='classic') && M.supportsArrowHead(item) && A.normalizeArrowStyle(item.arrowStyle,item.arrowHead)!==next.arrowStyle) { item.arrowStyle=next.arrowStyle; delete item.arrowHead; changed=true; }
       if (!changed) return false;
       this.render(); this.notifySelection();
       if (commit) this.callbacks.onCommit?.();
@@ -203,6 +218,7 @@
 
     async restoreScene(scene) {
       scene=S.normalizeLegacyScene(scene,this.space);
+      const selectedId=this.getSelectedAnnotation()?.id||null;
       let nextImage=this.sourceImage||this.image;
       if (scene.baseDataUrl && scene.baseDataUrl !== this.baseDataUrl) {
         this.imageReady=false;
@@ -211,13 +227,13 @@
       if (scene.originalDataUrl) this.originalDataUrl=scene.originalDataUrl;
       if (scene.coordinateSpace) this.space=M.deepClone(scene.coordinateSpace);
       const normalized=I.normalizeAnnotations(scene.annotations||[],{seed:this.sceneIdSeed(scene),repairDuplicates:true});
-      const nextAnnotations=normalized.annotations,nextIds=normalized.ids;
+      const nextAnnotations=normalized.annotations.map(item=>{const migrated={...item};if(M.supportsAnnotationShadow(migrated))migrated.annotationShadow=migrated.annotationShadow===true;else delete migrated.annotationShadow;if(migrated.type==='arrow'){migrated.arrowStyle=A.normalizeArrowStyle(migrated.arrowStyle,migrated.arrowHead);delete migrated.arrowHead;}if(migrated.type==='blur')migrated.blurRadius=O.normalizeObscureIntensity('blur',migrated.blurRadius);if(migrated.type==='pixelate')migrated.pixelBlockSize=O.normalizeObscureIntensity('pixelate',migrated.pixelBlockSize);return migrated;}),nextIds=normalized.ids;
       if(scene.baseDataUrl)this.baseDataUrl=scene.baseDataUrl;this.image=nextImage;this.sourceImage=nextImage;this.imageReady=Boolean(nextImage);
       this.annotations = nextAnnotations;
       this.annotationIds = nextIds;
       this.shadow = { enabled: scene.shadow?.enabled === true };
       this.stepCounter = this.nextStepNumber(nextAnnotations,scene.stepCounter);
-      this.selectedIndex = -1;
+      this.selectedIndex = selectedId ? nextAnnotations.findIndex(item=>item.id===selectedId) : -1;
       this.draft=null;this.drag=null;this.cropRect=null;this.resetInteractionState();
       this.render();
       this.notifySelection();
@@ -277,7 +293,7 @@
     handleHitRadius(){return clamp(10*this.visualScale(),8,28);}
 
     baseItem(type, p) {
-      return { id: this.newAnnotationId(), type, x1: p.x, y1: p.y, x2: p.x, y2: p.y, color: this.style.color, width: this.style.width, fontSize: this.style.fontSize, annotationShadow: M.supportsAnnotationShadow({type}) ? this.style.annotationShadow : false, ...(type==='arrow'?{arrowHead:this.style.arrowHead}: {}) };
+      return { id: this.newAnnotationId(), type, x1: p.x, y1: p.y, x2: p.x, y2: p.y, color: this.style.color, width: this.style.width, fontSize: this.style.fontSize, annotationShadow: M.supportsAnnotationShadow({type}) && this.style.annotationShadow===true, ...(type==='arrow'?{arrowStyle:A.normalizeArrowStyle(this.style.arrowStyle)}: {}),...(type==='blur'?{blurRadius:O.normalizeObscureIntensity('blur',this.style.blurRadius)}:{}),...(type==='pixelate'?{pixelBlockSize:O.normalizeObscureIntensity('pixelate',this.style.pixelBlockSize)}:{}) };
     }
     newAnnotationId(){return I.createUniqueId(this.annotationIds);}
     sceneIdSeed(scene={}){return `${this.name}|${scene.coordinateSpace?.logicalWidth||this.space?.logicalWidth||0}x${scene.coordinateSpace?.logicalHeight||this.space?.logicalHeight||0}`;}
@@ -326,12 +342,12 @@
       }
       if (this.tool === 'text') {
         this.callbacks.onTextRequest?.(point, text => {
-          if (!text.trim()) return;
-          const item={ id: this.newAnnotationId(), type: 'text', x: point.x, y: point.y, text: text.trim(), color: this.style.color, fontSize: this.style.fontSize, width: 0, annotationShadow:this.style.annotationShadow };this.annotations.push(item);this.annotationIds.add(item.id);
-          this.selectedIndex = this.annotations.length - 1;
-          this.callbacks.onCommit?.();
-          this.render();
-          this.notifySelection();
+          const value=String(text||'').trim();if(!value)return false;
+          const previousSelection=this.selectedIndex;
+          const item={ id: this.newAnnotationId(), type: 'text', x: point.x, y: point.y, text:value, color: this.style.color, fontSize: this.style.fontSize, width: 0, annotationShadow:this.style.annotationShadow===true };
+          this.annotations.push(item);this.annotationIds.add(item.id);this.selectedIndex=this.annotations.length-1;
+          try{this.render();this.notifySelection();this.callbacks.onCommit?.();return true;}
+          catch(error){this.annotations.pop();this.annotationIds.delete(item.id);this.selectedIndex=previousSelection;this.render();this.notifySelection();throw error;}
         });
         this.resetInteractionState();
         return;
@@ -339,7 +355,7 @@
       if (this.tool === 'step') {
         const radius=Math.max(.5,this.style.stepSize/2);
         const number=this.nextStepNumber(this.annotations,this.stepCounter);this.stepCounter=number+1;
-        const item={ id: this.newAnnotationId(), type: 'step', x: point.x, y: point.y, number, radius, color: this.style.color, fontSize: Math.max(1,radius*1.15), annotationShadow:this.style.annotationShadow };this.annotations.push(item);this.annotationIds.add(item.id);
+        const item={ id: this.newAnnotationId(), type: 'step', x: point.x, y: point.y, number, radius, color: this.style.color, fontSize: Math.max(1,radius*1.15), annotationShadow:this.style.annotationShadow===true };this.annotations.push(item);this.annotationIds.add(item.id);
         this.selectedIndex = this.annotations.length - 1;
         // Step placement is an atomic click action: it never owns pointer capture or drag state.
         this.resetInteractionState();this.suppressCompatClickUntil=Date.now()+350;
@@ -489,9 +505,10 @@
       ctx.lineWidth = item.width || 5;
       const ox = 0, oy = 0;
       const x1 = (item.x1 ?? 0) + ox, y1 = (item.y1 ?? 0) + oy, x2 = (item.x2 ?? 0) + ox, y2 = (item.y2 ?? 0) + oy;
-      if (item.annotationShadow && M.supportsAnnotationShadow(item)) {
-        ctx.shadowColor='rgba(0,0,0,.32)'; ctx.shadowBlur=Math.max(4,(item.width||item.fontSize||6)*.8); ctx.shadowOffsetX=2; ctx.shadowOffsetY=3;
-      }
+      const annotationShadow=M.supportsAnnotationShadow(item)&&item.annotationShadow===true;
+      ctx.shadowColor=annotationShadow?'rgba(0,0,0,.32)':'transparent';
+      ctx.shadowBlur=annotationShadow?Math.max(4,(item.width||item.fontSize||6)*.8):0;
+      ctx.shadowOffsetX=annotationShadow?2:0;ctx.shadowOffsetY=annotationShadow?3:0;
       if (item.type === 'pen') {
         if (item.points.length > 1) {
           ctx.beginPath(); ctx.moveTo(item.points[0].x + ox, item.points[0].y + oy);
@@ -502,17 +519,13 @@
         if (item.type === 'line') {
           ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
         } else {
-          this.drawModernArrow(ctx, x1, y1, x2, y2, item.width || 5, item.arrowHead || 'round');
+          this.drawArrow(ctx, x1, y1, x2, y2, item.width || 5, A.normalizeArrowStyle(item.arrowStyle,item.arrowHead));
         }
       } else if (item.type === 'rect' || item.type === 'ellipse') {
         const r = M.normalizeRect({ x: x1, y: y1 }, { x: x2, y: y2 });
         ctx.beginPath();
         if (item.type === 'rect') ctx.roundRect(r.x, r.y, r.width, r.height, Math.min(10, r.width / 5, r.height / 5));
-        else {
-          ctx.shadowColor = this.withAlpha(item.color || '#ff3b5c', .18);
-          ctx.shadowBlur = Math.max(1.5, (item.width || 5) * .45);
-          ctx.ellipse(r.x + r.width / 2, r.y + r.height / 2, r.width / 2, r.height / 2, 0, 0, Math.PI * 2);
-        }
+        else ctx.ellipse(r.x + r.width / 2, r.y + r.height / 2, r.width / 2, r.height / 2, 0, 0, Math.PI * 2);
         ctx.stroke();
       } else if (item.type === 'text') {
         ctx.font = `600 ${item.fontSize}px Inter, -apple-system, sans-serif`;
@@ -532,14 +545,15 @@
         ctx.fillStyle = '#111217'; ctx.fillRect(r.x, r.y, r.width, r.height);
       } else if (item.type === 'blur' || item.type === 'pixelate') {
         const r = M.normalizeRect({ x: x1, y: y1 }, { x: x2, y: y2 });
-        this.drawObscure(item.type, r, ctx);
+        this.drawObscure(item, r, ctx);
       }
       ctx.restore();
     }
 
-    drawObscure(type, rect, ctx) {
+    drawObscure(item, rect, ctx) {
+      const type=item.type,intensity=type==='blur'?item.blurRadius:item.pixelBlockSize;
       const bitmapRect=S.logicalRectToBitmap(rect,this.space);
-      const plan = O.obscureRenderPlan(type, bitmapRect, 0, { width: this.image.naturalWidth, height: this.image.naturalHeight });
+      const plan = O.obscureRenderPlan(type, bitmapRect, 0, { width: this.image.naturalWidth, height: this.image.naturalHeight },intensity);
       if (!plan) return;
       const destination={x:plan.destination.x/this.space.scaleX,y:plan.destination.y/this.space.scaleY,width:plan.destination.width/this.space.scaleX,height:plan.destination.height/this.space.scaleY};
       ctx.save();
@@ -588,40 +602,35 @@
       return (r * 299 + g * 587 + b * 114) / 1000 > 155 ? '#111217' : '#ffffff';
     }
 
-    withAlpha(hex, alpha) {
-      const clean = (hex || '#ffffff').replace('#', '');
-      const full = clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean;
-      const n = parseInt(full, 16);
-      return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${alpha})`;
+    drawArrow(ctx, x1, y1, x2, y2, width, arrowStyle = 'modern') {
+      if (Math.hypot(x2 - x1, y2 - y1) < 1) return;
+      if (A.normalizeArrowStyle(arrowStyle) === 'classic') this.drawClassicArrow(ctx,x1,y1,x2,y2,width);
+      else this.drawModernArrow(ctx,x1,y1,x2,y2,width);
     }
 
-    drawModernArrow(ctx, x1, y1, x2, y2, width, arrowHead = 'round') {
-      const angle = Math.atan2(y2 - y1, x2 - x1);
-      const length = Math.hypot(x2 - x1, y2 - y1);
-      if (length < 1) return;
-      const nx = -Math.sin(angle), ny = Math.cos(angle);
-      const bend = Math.min(10, length * .025);
-      const cx = (x1 + x2) / 2 + nx * bend;
-      const cy = (y1 + y2) / 2 + ny * bend;
+    drawClassicArrow(ctx, x1, y1, x2, y2, width) {
+      const geometry=A.classicGeometry(x1,y1,x2,y2,width);
       ctx.save();
-      ctx.lineWidth = Math.max(3, width);
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.shadowColor = this.withAlpha(ctx.strokeStyle, .16);
-      ctx.shadowBlur = Math.max(1, width * .42);
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.quadraticCurveTo(cx, cy, x2, y2);
-      ctx.stroke();
+      ctx.lineWidth=geometry.width;
+      ctx.lineCap='butt';
+      ctx.lineJoin='miter';
+      ctx.miterLimit=8;
+      ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(geometry.wing1.x,geometry.wing1.y);ctx.lineTo(x2,y2);ctx.lineTo(geometry.wing2.x,geometry.wing2.y);ctx.stroke();
+      ctx.restore();
+    }
 
-      const head = Math.min(Math.max(18, width * 4.1), Math.max(18, length * .42));
-      const spread = Math.PI * .27;
-      const wing1 = { x: x2 - head * Math.cos(angle - spread), y: y2 - head * Math.sin(angle - spread) };
-      const wing2 = { x: x2 - head * Math.cos(angle + spread), y: y2 - head * Math.sin(angle + spread) };
-      ctx.beginPath(); ctx.moveTo(wing1.x, wing1.y);
-      if (arrowHead === 'sharp') { ctx.lineJoin='miter'; ctx.lineTo(x2,y2); ctx.lineTo(wing2.x,wing2.y); }
-      else { const curve=Math.max(3,head*.12); ctx.quadraticCurveTo(x2-curve*Math.cos(angle)+nx*curve,y2-curve*Math.sin(angle)+ny*curve,x2,y2);ctx.quadraticCurveTo(x2-curve*Math.cos(angle)-nx*curve,y2-curve*Math.sin(angle)-ny*curve,wing2.x,wing2.y); }
-      ctx.stroke();
+    drawModernArrow(ctx, x1, y1, x2, y2, width) {
+      const geometry=A.modernGeometry(x1,y1,x2,y2,width);
+      ctx.save();
+      ctx.lineCap='round';
+      ctx.lineJoin='round';
+      for(const segment of geometry.segments){
+        ctx.lineWidth=Math.max(2.5,segment.width);
+        ctx.beginPath();ctx.moveTo(segment.from.x,segment.from.y);ctx.lineTo(segment.to.x,segment.to.y);ctx.stroke();
+      }
+      ctx.lineWidth=Math.max(3,geometry.width*1.08);
+      ctx.beginPath();ctx.moveTo(geometry.wing1.x,geometry.wing1.y);ctx.lineTo(x2,y2);ctx.lineTo(geometry.wing2.x,geometry.wing2.y);ctx.stroke();
       ctx.restore();
     }
 

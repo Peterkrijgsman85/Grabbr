@@ -1,13 +1,15 @@
 'use strict';
 const { DEFAULTS: DEFAULT_SHORTCUTS, validateSettings } = require('./hotkeys.js');
 const { DEFAULT_FILENAME_PATTERN } = require('./filename-pattern.js');
+const { normalizeObscureIntensity } = require('./obscure-render.js');
+const { normalizePersonalPresets } = require('./color-presets.js');
 
 const DEFAULT_SETTINGS=Object.freeze({
   shortcuts:{...DEFAULT_SHORTCUTS},
   general:{startup:false,afterCopy:'copy',hideGrabbrDuringCapture:true,recentScreenshotsExpanded:false,newScreenshotInNewWindow:true,lastCaptureMode:'region'},
   capture:{windowShadow:true},
   storage:{autoSave:true,directory:null,filenamePattern:DEFAULT_FILENAME_PATTERN,format:'png',jpegQuality:90},
-  editor:{strokeWidth:7,fontSize:28,stepSize:44,annotationShadow:false,arrowHead:'round'},
+  editor:{strokeWidth:7,fontSize:28,stepSize:44,blurRadius:14,pixelBlockSize:12,annotationShadow:false,arrowStyle:'modern',colorPresets:[]},
   updates:{automatic:true,lastCheckedAt:null,includePrereleases:false},
   recent:{lastSavedPath:null}
 });
@@ -39,8 +41,11 @@ function migrateSettings(raw={},defaultDirectory=null){
       strokeWidth:bounded(raw.editor?.strokeWidth,1,200,7),
       fontSize:bounded(raw.editor?.fontSize,1,200,28),
       stepSize:bounded(raw.editor?.stepSize,1,200,44),
+      blurRadius:normalizeObscureIntensity('blur',raw.editor?.blurRadius),
+      pixelBlockSize:normalizeObscureIntensity('pixelate',raw.editor?.pixelBlockSize),
       annotationShadow:raw.editor?.annotationShadow===true,
-      arrowHead:raw.editor?.arrowHead==='sharp'?'sharp':'round'
+      arrowStyle:['modern','classic'].includes(raw.editor?.arrowStyle)?raw.editor.arrowStyle:(raw.editor?.arrowHead==='sharp'?'classic':'modern'),
+      colorPresets:normalizePersonalPresets(raw.editor?.colorPresets)
     },
     updates:{automatic:raw.updates?.automatic!==false,lastCheckedAt:typeof raw.updates?.lastCheckedAt==='string'?raw.updates.lastCheckedAt:null,includePrereleases:raw.updates?.includePrereleases===true},
     recent:{lastSavedPath:typeof raw.recent?.lastSavedPath==='string'?raw.recent.lastSavedPath:null}

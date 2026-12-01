@@ -9,13 +9,16 @@ test('copy-close onderdrukt een direct macOS activate-event', () => {
   assert.equal(policy.shouldHandleActivate(6000), true);
 });
 
-test('activate maakt nooit zelf een leeg venster en toont alleen bestaand hoofdvenster', () => {
+test('activate toont een bestaand hoofdvenster of maakt het via de aangeleverde factory', () => {
   const policy = new WindowLifecyclePolicy();
   assert.equal(policy.activateExistingMainWindow(null), false);
   const calls = [];
   const win = { isDestroyed: () => false, show: () => calls.push('show'), focus: () => calls.push('focus') };
   assert.equal(policy.activateExistingMainWindow(win), true);
   assert.deepEqual(calls, ['show','focus']);
+  const created={isDestroyed:()=>false,show:()=>calls.push('created-show'),focus:()=>calls.push('created-focus')};
+  assert.equal(policy.activateMainWindow(null,()=>created),true);
+  assert.deepEqual(calls.slice(-2),['created-show','created-focus']);
 });
 
 test('tray houdt de app actief wanneer alle zichtbare vensters gesloten zijn', () => {

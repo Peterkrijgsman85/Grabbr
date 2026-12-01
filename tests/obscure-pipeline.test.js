@@ -5,7 +5,7 @@ const path = require('node:path');
 const engine = fs.readFileSync(path.join(__dirname, '..', 'src', 'canvas-engine.js'), 'utf8');
 
 test('blur en pixelate worden iedere render opnieuw uit de originele this.image gesampled', () => {
-  const start = engine.indexOf('drawObscure(type, rect, ctx)');
+  const start = engine.indexOf('drawObscure(item, rect, ctx)');
   const end = engine.indexOf('contrastColor(hex)', start);
   const body = engine.slice(start, end);
   assert.match(body, /logicalRectToBitmap\(rect,this\.space\)/);
@@ -14,7 +14,7 @@ test('blur en pixelate worden iedere render opnieuw uit de originele this.image 
 });
 
 test('blur gebruikt expanded originele bron en cropt pas na opnieuw filteren', () => {
-  const start = engine.indexOf('drawObscure(type, rect, ctx)');
+  const start = engine.indexOf('drawObscure(item, rect, ctx)');
   const end = engine.indexOf('contrastColor(hex)', start);
   const body = engine.slice(start, end);
   assert.match(body, /plan\.expandedSource/);
@@ -23,7 +23,7 @@ test('blur gebruikt expanded originele bron en cropt pas na opnieuw filteren', (
 });
 
 test('pixelate maakt per render een nieuw samplecanvas zonder smoothing', () => {
-  const start = engine.indexOf('drawObscure(type, rect, ctx)');
+  const start = engine.indexOf('drawObscure(item, rect, ctx)');
   const end = engine.indexOf('contrastColor(hex)', start);
   const body = engine.slice(start, end);
   assert.match(body, /small\.width = plan\.sampleSize\.width/);

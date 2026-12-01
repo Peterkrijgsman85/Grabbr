@@ -9,7 +9,6 @@
   let zoom = 1;
   let sourceKind = 'window';
   let captureMode = 'window';
-  let pendingTextCallback = null;
   let toastTimer = null;
   let appInfo = { platform: 'unknown', screenPermission: 'unknown', shortcuts: {} };
   let editingShortcuts = {};
@@ -21,6 +20,8 @@
   let pasteOffset = 16;
   let currentHistoryId = null;
   let currentProjectPath = null;
+  let selectedPersonalPresetIndex = null;
+  let currentSelectionItem = null;
   let sceneSwitchChain = Promise.resolve();
   let sceneLoading = windowMode === 'annotation';
   let pendingTool = null;
@@ -47,6 +48,7 @@
     onCropChange: valid => { $('#cropActions').classList.remove('hidden'); $('#applyCrop').disabled = !valid; },
     onBaseChanged: () => { applyZoom(); updateDocumentInfo(); showToast('Screenshot bijgesneden'); }
   });
+  const textDialog=new GrabbrTextDialog.TextDialogController({modal:$('#textModal'),input:$('#textInput'),submitButton:$('#addText'),errorOutput:$('#textError'),editor:canvas});
 
   async function init() {
     appInfo = await window.grabbr.getAppInfo();
@@ -55,20 +57,24 @@
     document.body.dataset.windowMode = windowMode;
     engine.configureDefaults(appInfo.editor||{});
     bindUI();
+    initializeStandardColorSwatches();
     lastCaptureMode=normalizeCaptureMode(appInfo.general?.lastCaptureMode);
     renderCaptureSplitButton();
     renderCaptureMenuHotkeys();
     updateCopyButtonLabel();
-    setNumericDisplay('stroke',appInfo.editor?.strokeWidth||7);setNumericDisplay('font',appInfo.editor?.fontSize||28);setNumericDisplay('step',appInfo.editor?.stepSize||44);
-    $('#arrowHead').value=appInfo.editor?.arrowHead==='sharp'?'sharp':'round';
+    setNumericDisplay('stroke',appInfo.editor?.strokeWidth||7);setNumericDisplay('font',appInfo.editor?.fontSize||28);setNumericDisplay('step',appInfo.editor?.stepSize||44);setNumericDisplay('blur',appInfo.editor?.blurRadius||14);setNumericDisplay('pixel',appInfo.editor?.pixelBlockSize||12);
+    renderPersonalColorPresets();
+    syncInspectorControls();
+    $('#arrowStyle').value=appInfo.editor?.arrowStyle==='classic'?'classic':'modern';
     updateHistoryUI();
     window.grabbr.onOpenCapture(mode => openCapture(mode));
     window.grabbr.onCaptureError(message => showToast(message, true));
-    window.grabbr.onSettingsUpdated(settings => { appInfo = { ...appInfo, ...settings }; engine.configureDefaults(appInfo.editor||{});lastCaptureMode=normalizeCaptureMode(appInfo.general?.lastCaptureMode);renderCaptureSplitButton();renderCaptureMenuHotkeys();updateCopyButtonLabel();applyCarouselPreference(appInfo.general?.recentScreenshotsExpanded===true);renderUpdateStatus(); });
+    window.grabbr.onSettingsUpdated(settings => { appInfo = { ...appInfo, ...settings }; engine.configureDefaults(appInfo.editor||{});syncObscureIntensityUI();renderPersonalColorPresets();syncInspectorControls();lastCaptureMode=normalizeCaptureMode(appInfo.general?.lastCaptureMode);renderCaptureSplitButton();renderCaptureMenuHotkeys();updateCopyButtonLabel();applyCarouselPreference(appInfo.general?.recentScreenshotsExpanded===true);renderUpdateStatus(); });
     window.grabbr.onOpenSettings(()=>openSettings());
     window.grabbr.onReplaceAnnotation(payload=>queueSceneReplacement(payload));
     window.grabbr.onFlushAnnotation(async token=>{try{await projectAutosave.flush();window.grabbr.completeAnnotationFlush(token,{ok:true});}catch(error){showToast(`Projectautosave mislukt: ${error.message}`,true);window.grabbr.completeAnnotationFlush(token,{ok:false,reason:error.message});}});
     applyCarouselPreference(appInfo.general?.recentScreenshotsExpanded===true);
+    await loadHistory();
     if (windowMode === 'annotation') {
       const payload = await window.grabbr.getInitialAnnotation();
       if (!payload) throw new Error('De screenshot voor dit annotatievenster ontbreekt.');
@@ -122,8 +128,10 @@
       loadSources();
     }));
     $$('.tool').forEach(button => button.addEventListener('click', () => selectTool(button.dataset.tool)));
-    $$('#colorPalette button').forEach(button => button.addEventListener('click', () => setColor(button.dataset.color, button)));
+    $$('#standardColorPalette button').forEach(button => button.addEventListener('click', () => {selectedPersonalPresetIndex=null;setColor(button.dataset.color,button);renderPersonalColorPresets();}));
     $('#customColor').addEventListener('input', e => setColor(e.target.value, null));
+    $('#saveColorPreset').addEventListener('click',savePersonalColorPreset);
+    $('#deleteColorPreset').addEventListener('click',deletePersonalColorPreset);
     $('#strokeWidth').addEventListener('input', e => {
       const width = Number(e.target.value);
       setNumericDisplay('stroke',width);
@@ -138,12 +146,18 @@
     $('#fontSize').addEventListener('change', () => commitCurrentState());
     $('#stepSize').addEventListener('input',e=>{const stepSize=Number(e.target.value);setNumericDisplay('step',stepSize);engine.setStyle({stepSize});engine.applySelectedProperties({stepSize},false);});
     $('#stepSize').addEventListener('change',()=>commitCurrentState());
-    $('#annotationShadow').addEventListener('change',e=>engine.applySelectedProperties({annotationShadow:e.target.checked},true));
-    $('#arrowHead').addEventListener('change',e=>{engine.setStyle({arrowHead:e.target.value});engine.applySelectedProperties({arrowHead:e.target.value},true);});
+    $('#blurRadius').addEventListener('input',e=>applyObscureIntensity('blur',e.target.value,false));
+    $('#blurRadius').addEventListener('change',()=>commitObscureIntensity('blur'));
+    $('#pixelBlockSize').addEventListener('input',e=>applyObscureIntensity('pixelate',e.target.value,false));
+    $('#pixelBlockSize').addEventListener('change',()=>commitObscureIntensity('pixelate'));
+    $('#annotationShadow').addEventListener('change',e=>{const value=e.currentTarget.checked===true,item=engine.getSelectedAnnotation();if(GrabbrModel.supportsAnnotationShadow(item))engine.applySelectedProperties({annotationShadow:value},true);else engine.setStyle({annotationShadow:value});});
+    $('#arrowStyle').addEventListener('change',e=>{engine.setStyle({arrowStyle:e.target.value});engine.applySelectedProperties({arrowStyle:e.target.value},true);});
     bindManualNumeric('stroke',1,200,value=>{engine.setStyle({width:value});engine.applySelectedProperties({width:value},true);});
     bindManualNumeric('font',1,200,value=>{engine.setStyle({fontSize:value});engine.applySelectedProperties({fontSize:value},true);});
     bindManualNumeric('step',1,200,value=>{engine.setStyle({stepSize:value});engine.applySelectedProperties({stepSize:value},true);});
-    bindSettingsNumeric('defaultStroke',1,200);bindSettingsNumeric('defaultFont',1,200);bindSettingsNumeric('defaultStep',1,200);
+    bindManualNumeric('blur',2,40,value=>applyObscureIntensity('blur',value,true));
+    bindManualNumeric('pixel',3,40,value=>applyObscureIntensity('pixelate',value,true));
+    bindSettingsNumeric('defaultStroke',1,200);bindSettingsNumeric('defaultFont',1,200);bindSettingsNumeric('defaultStep',1,200);bindSettingsNumeric('defaultBlur',2,40);bindSettingsNumeric('defaultPixel',3,40);
     $('#undoBtn').addEventListener('click', undo);
     $('#redoBtn').addEventListener('click', redo);
     $('#zoomIn').addEventListener('click', () => setZoom(zoom + .1));
@@ -152,10 +166,10 @@
     $('#copyBtn').addEventListener('click', copyImage);
     $('#saveBtn').addEventListener('click', saveImage);
     $('#deleteSelection').addEventListener('click', () => engine.deleteSelected());
-    $('#editSelectedText').addEventListener('click',()=>{const item=engine.getSelectedAnnotation();if(item?.type==='text')openTextDialog(text=>engine.updateSelectedText(text),item.text);});
+    $('#editSelectedText').addEventListener('click',()=>{const item=engine.getSelectedAnnotation();if(item?.type==='text')openTextDialog(text=>engine.updateSelectedText(text)||true,item.text);});
     $('#cancelCrop').addEventListener('click', () => { engine.cancelCrop(); $('#cropActions').classList.add('hidden'); selectTool('select'); });
     $('#applyCrop').addEventListener('click', async () => { await engine.applyCrop(); $('#cropActions').classList.add('hidden'); selectTool('select'); });
-    $('#textForm').addEventListener('submit', e => { e.preventDefault(); commitText(); });
+    $('#textForm').addEventListener('submit', e => commitText(e));
     $('#cancelText').addEventListener('click', closeTextDialog);
     $('#textModal').addEventListener('click', e => { if (e.target === $('#textModal')) closeTextDialog(); });
     $('#toggleHistory').addEventListener('click',toggleHistory);
@@ -195,11 +209,13 @@
     $('#cropActions').classList.toggle('hidden', tool !== 'crop');
     if (tool === 'crop') $('#applyCrop').disabled = true;
     $('#statusText').textContent = toolHelp(tool);
+    syncInspectorControls();
   }
   function updateCopyButtonLabel(){const action=appInfo.annotation?.afterCopy||appInfo.general?.afterCopy||'copy';$('#copyBtn').textContent=action==='close'?'Kopiëren en sluiten':action==='minimize'?'Kopiëren en minimaliseren':'Kopiëren';}
 
   function setNumericDisplay(prefix,value){
-    const slider=$(`#${prefix==='stroke'?'strokeWidth':prefix==='font'?'fontSize':'stepSize'}`);
+    const sliderIds={stroke:'strokeWidth',font:'fontSize',step:'stepSize',blur:'blurRadius',pixel:'pixelBlockSize'};
+    const slider=$(`#${sliderIds[prefix]}`);
     const output=$(`#${prefix}Output`);
     const numeric=Math.round(Number(value));
     slider.value=GrabbrNumericValues.sliderPosition(numeric,Number(slider.min),Number(slider.max));
@@ -215,18 +231,52 @@
     input.addEventListener('blur',()=>{input.classList.add('hidden');button.classList.remove('hidden');});
   }
   function bindSettingsNumeric(prefix,min,max){
-    const slider=$(`#${prefix}Width`)||$(`#${prefix}Size`); const button=$(`#${prefix}Value`),input=$(`#${prefix}Manual`);
+    const sliderIds={defaultStroke:'defaultStrokeWidth',defaultFont:'defaultFontSize',defaultStep:'defaultStepSize',defaultBlur:'defaultBlurRadius',defaultPixel:'defaultPixelBlockSize'};
+    const slider=$(`#${sliderIds[prefix]}`); const button=$(`#${prefix}Value`),input=$(`#${prefix}Manual`);
     const show=value=>{const n=Math.round(Number(value));slider.value=GrabbrNumericValues.sliderPosition(n,Number(slider.min),Number(slider.max));button.textContent=`${n} px`;button.dataset.value=n;};
     slider.addEventListener('input',()=>show(slider.value));button.addEventListener('click',()=>{input.value=button.dataset.value;button.classList.add('hidden');input.classList.remove('hidden');input.focus();input.select();});
     input.addEventListener('keydown',e=>{if(e.key==='Escape'){input.classList.add('hidden');button.classList.remove('hidden');}if(e.key==='Enter'){e.preventDefault();const v=GrabbrNumericValues.normalizeManualValue(input.value,min,max);if(v!==null)show(v);input.classList.add('hidden');button.classList.remove('hidden');}});input.addEventListener('blur',()=>{input.classList.add('hidden');button.classList.remove('hidden');});
     slider._showValue=show;
   }
 
+  function obscureProperty(type){return type==='blur'?'blurRadius':'pixelBlockSize';}
+  function obscurePrefix(type){return type==='blur'?'blur':'pixel';}
+  function applyObscureIntensity(type,value,commit){
+    const normalized=GrabbrObscureRender.normalizeObscureIntensity(type,value),property=obscureProperty(type);
+    setNumericDisplay(obscurePrefix(type),normalized);engine.setStyle({[property]:normalized});
+    const selected=engine.getSelectedAnnotation();if(selected?.type===type)engine.applySelectedProperties({[property]:normalized},commit);
+    return normalized;
+  }
+  function commitObscureIntensity(type){if(engine.getSelectedAnnotation()?.type===type)commitCurrentState();}
+  function syncObscureIntensityUI(){setNumericDisplay('blur',engine.getObscureIntensity('blur'));setNumericDisplay('pixel',engine.getObscureIntensity('pixelate'));}
+
   function setColor(color, button) {
     engine.setStyle({ color });
-    engine.applySelectedProperties({ color }, true);
-    $$('#colorPalette button').forEach(b => b.classList.toggle('active', b === button));
+    if(GrabbrModel.supportsColor(engine.getSelectedAnnotation()))engine.applySelectedProperties({ color }, true);
+    $$('[data-color]').forEach(b => b.classList.toggle('active', b === button));
     $('#customColor').value = color;
+  }
+
+  function personalColorPresets(){return GrabbrColorPresets.normalizePersonalPresets(appInfo.editor?.colorPresets);}
+  function initializeStandardColorSwatches(){for(const button of $$('#standardColorPalette [data-color]'))button.style.setProperty('--swatch-color',button.dataset.color);}
+  function showColorPresetError(message=''){$('#colorPresetError').textContent=message;$('#colorPresetError').classList.toggle('hidden',!message);}
+  function renderPersonalColorPresets(){
+    const presets=personalColorPresets();if(selectedPersonalPresetIndex!==null&&selectedPersonalPresetIndex>=presets.length)selectedPersonalPresetIndex=null;
+    const palette=$('#personalColorPalette');palette.innerHTML='';
+    presets.forEach((color,index)=>{const button=document.createElement('button');button.type='button';button.className='personal-preset';button.dataset.color=color;button.style.setProperty('--swatch-color',color);button.setAttribute('aria-label',`Persoonlijke kleur ${index+1}`);button.title='Klik om toe te passen';button.classList.toggle('active',index===selectedPersonalPresetIndex);button.addEventListener('click',()=>{selectedPersonalPresetIndex=index;setColor(color,button);renderPersonalColorPresets();});palette.append(button);});
+    $('#personalColorCount').textContent=`${presets.length}/${GrabbrColorPresets.MAX_PERSONAL_PRESETS}`;
+    $('#saveColorPreset').textContent=selectedPersonalPresetIndex===null?'＋':'✓';$('#saveColorPreset').title=selectedPersonalPresetIndex===null?'Persoonlijke kleur toevoegen':'Geselecteerde persoonlijke kleur wijzigen';$('#saveColorPreset').setAttribute('aria-label',$('#saveColorPreset').title);
+    $('#deleteColorPreset').disabled=selectedPersonalPresetIndex===null;showColorPresetError();
+  }
+  async function persistPersonalColorPresets(presets){const result=await window.grabbr.updateColorPresets(presets);if(!result?.ok)throw new Error(result?.reason||'Kleurpresets konden niet worden opgeslagen.');appInfo.editor={...(appInfo.editor||{}),colorPresets:result.colorPresets};return result.colorPresets;}
+  async function savePersonalColorPreset(){
+    const current=personalColorPresets(),color=$('#customColor').value;const operation=selectedPersonalPresetIndex===null?GrabbrColorPresets.addPersonalPreset(current,color):GrabbrColorPresets.updatePersonalPreset(current,selectedPersonalPresetIndex,color);
+    if(!operation.ok){showColorPresetError(operation.reason);return;}
+    try{await persistPersonalColorPresets(operation.presets);selectedPersonalPresetIndex=operation.index;renderPersonalColorPresets();}catch(error){showColorPresetError(error.message);}
+  }
+  async function deletePersonalColorPreset(){
+    const operation=GrabbrColorPresets.removePersonalPreset(personalColorPresets(),selectedPersonalPresetIndex);if(!operation.ok){showColorPresetError(operation.reason);return;}
+    try{await persistPersonalColorPresets(operation.presets);selectedPersonalPresetIndex=null;renderPersonalColorPresets();}catch(error){showColorPresetError(error.message);}
   }
 
   async function openCapture(mode) {
@@ -436,39 +486,26 @@
     // Capture shadow is configured globally under Settings > Vastleggen.
   }
 
-  function updateSelectionUI(selected, item) {
-    $('#selectionPanel').classList.toggle('hidden', !selected);
-    if (!selected || !item) {
-      $('#strokeWidth').disabled = false;
-      $('#fontSize').disabled = false;
-      $('#stepSize').disabled = false;
-      $('#annotationShadowRow').classList.add('hidden');
-      $('#editSelectedText').classList.add('hidden');
-      $('#arrowHeadRow').classList.remove('hidden');
-      return;
-    }
-    const supportsWidth = GrabbrModel.supportsStrokeWidth(item);
-    const supportsFont = GrabbrModel.supportsFontSize(item);
-    $('#strokeWidth').disabled = !supportsWidth;
-    $('#fontSize').disabled = !supportsFont;
-    $('#stepSize').disabled = item.type!=='step';
-    if (supportsWidth) {
-      setNumericDisplay('stroke',item.width || 5);
-    }
-    if (supportsFont) {
-      setNumericDisplay('font',item.fontSize || 28);
-    }
-    if(item.type==='step') setNumericDisplay('step',Math.round((item.radius||22)*2));
-    const supportsShadow=GrabbrModel.supportsAnnotationShadow(item);
-    $('#annotationShadowRow').classList.toggle('hidden',!supportsShadow);
-    $('#annotationShadow').checked=supportsShadow&&item.annotationShadow===true;
-    $('#editSelectedText').classList.toggle('hidden',item.type!=='text');
-    $('#arrowHeadRow').classList.toggle('hidden',!GrabbrModel.supportsArrowHead(item));
-    if(GrabbrModel.supportsArrowHead(item))$('#arrowHead').value=item.arrowHead==='sharp'?'sharp':'round';
-    if (item.color) {
-      $('#customColor').value = item.color;
-      $$('#colorPalette button').forEach(button => button.classList.toggle('active', button.dataset.color.toLowerCase() === item.color.toLowerCase()));
-    }
+  function updateSelectionUI(selected, item) { currentSelectionItem=selected&&item?item:null;syncInspectorControls(); }
+
+  function setPropertyControl(rowId,enabled){
+    const row=$(`#${rowId}`);row.classList.toggle('hidden',!enabled);row.setAttribute('aria-hidden',String(!enabled));
+    for(const control of row.querySelectorAll('input,button,select,textarea'))control.disabled=!enabled;
+  }
+
+  function syncInspectorControls(){
+    const item=currentSelectionItem,context=item||{type:engine.tool},profile=GrabbrModel.propertyProfile(context),style=engine.styleSnapshot();
+    $('#selectionPanel').classList.toggle('hidden',!item);
+    $('#editSelectedText').classList.toggle('hidden',item?.type!=='text');
+    setPropertyControl('colorControlRow',profile.color);setPropertyControl('strokeControlRow',profile.strokeWidth);setPropertyControl('fontControlRow',profile.fontSize);setPropertyControl('stepControlRow',profile.stepSize);setPropertyControl('blurIntensityRow',profile.blurRadius);setPropertyControl('pixelIntensityRow',profile.pixelBlockSize);setPropertyControl('arrowStyleRow',profile.arrowStyle);setPropertyControl('annotationShadowRow',profile.annotationShadow);
+    if(profile.color){const color=item?.color||style.color;$('#customColor').value=color;$$('[data-color]').forEach(button=>button.classList.toggle('active',button.dataset.color.toLowerCase()===color.toLowerCase()));$('#deleteColorPreset').disabled=selectedPersonalPresetIndex===null;}
+    if(profile.strokeWidth)setNumericDisplay('stroke',item?.width||style.width);
+    if(profile.fontSize)setNumericDisplay('font',item?.fontSize||style.fontSize);
+    if(profile.stepSize)setNumericDisplay('step',item?Math.round((item.radius||22)*2):style.stepSize);
+    if(profile.blurRadius)setNumericDisplay('blur',item?.blurRadius||style.blurRadius);
+    if(profile.pixelBlockSize)setNumericDisplay('pixel',item?.pixelBlockSize||style.pixelBlockSize);
+    if(profile.arrowStyle)$('#arrowStyle').value=GrabbrArrowStyle.normalizeArrowStyle(item?.arrowStyle||style.arrowStyle,item?.arrowHead);
+    if(profile.annotationShadow)$('#annotationShadow').checked=item?item.annotationShadow===true:style.annotationShadow===true;
   }
 
   function setZoom(value) {
@@ -582,14 +619,11 @@
   function showHistoryMenu(event,item){document.querySelector('.history-menu')?.remove();const menu=document.createElement('div');menu.className='history-menu';menu.style.left=`${Math.min(innerWidth-195,event.clientX)}px`;menu.style.top=`${Math.min(innerHeight-180,event.clientY)}px`;const actions=[['Openen',()=>openHistoryItem(item)],['Tonen in Finder/Verkenner',()=>window.grabbr.showHistory(item.id)],['Kopiëren',()=>window.grabbr.copyHistory(item.id)],['Verwijderen uit geschiedenis',async()=>{await window.grabbr.deleteHistory(item.id);await loadHistory();}]];for(const[label,action]of actions){const button=document.createElement('button');button.type='button';button.textContent=label;button.addEventListener('click',async()=>{menu.remove();const result=await action();if(result?.ok===false)showToast(result.reason||'Actie kon niet worden uitgevoerd.',true);});menu.append(button);}document.body.append(menu);setTimeout(()=>document.addEventListener('pointerdown',()=>menu.remove(),{once:true}),0);}
 
   function openTextDialog(callback, initialText='') {
-    pendingTextCallback = callback;
-    $('#textInput').value = initialText;
-    $('#textModal').classList.remove('hidden');
-    setTimeout(() => $('#textInput').focus(), 20);
+    textDialog.open(callback,initialText);
   }
 
-  function commitText() { const text = $('#textInput').value; pendingTextCallback?.(text); pendingTextCallback = null; $('#textModal').classList.add('hidden'); }
-  function closeTextDialog() { pendingTextCallback = null; $('#textModal').classList.add('hidden'); }
+  function commitText(event) { return textDialog.submit(event); }
+  function closeTextDialog() { textDialog.close(); }
 
   function openSettings() {
     editingShortcuts = { ...appInfo.shortcuts };
@@ -643,8 +677,8 @@
     $('#captureShadowEnabled').checked=editingCapture.windowShadow!==false;
     $('#filenamePattern').value=editingStorage.filenamePattern||'Grabbr-{date}-{time}-{type}';
     $('#outputFormat').value=editingStorage.format==='jpeg'?'jpeg':'png';$('#jpegQuality').value=editingStorage.jpegQuality||90;$('#jpegQualityValue').textContent=`${$('#jpegQuality').value}%`;
-    $('#defaultStrokeWidth')._showValue?.(editingEditor.strokeWidth||7);$('#defaultFontSize')._showValue?.(editingEditor.fontSize||28);$('#defaultStepSize')._showValue?.(editingEditor.stepSize||44);$('#defaultAnnotationShadow').checked=editingEditor.annotationShadow===true;
-    $('#defaultArrowHead').value=editingEditor.arrowHead==='sharp'?'sharp':'round';
+    $('#defaultStrokeWidth')._showValue?.(editingEditor.strokeWidth||7);$('#defaultFontSize')._showValue?.(editingEditor.fontSize||28);$('#defaultStepSize')._showValue?.(editingEditor.stepSize||44);$('#defaultBlurRadius')._showValue?.(editingEditor.blurRadius||14);$('#defaultPixelBlockSize')._showValue?.(editingEditor.pixelBlockSize||12);$('#defaultAnnotationShadow').checked=editingEditor.annotationShadow===true;
+    $('#defaultArrowStyle').value=editingEditor.arrowStyle==='classic'?'classic':'modern';
     $('#automaticUpdateCheck').checked=appInfo.updates?.automatic!==false;
     const version=appInfo.version||'';$('#currentVersion').textContent=version;$('#aboutVersion').textContent=version;
     $('#aboutPlatform').textContent=formatPlatform(appInfo.platform);$('#aboutArchitecture').textContent=formatArchitecture(appInfo.architecture);
@@ -711,7 +745,7 @@
       general:{startup:$('#startupEnabled').checked,afterCopy:$('#afterCopy').value,hideGrabbrDuringCapture:$('#hideGrabbrDuringCapture').checked,recentScreenshotsExpanded:appInfo.general?.recentScreenshotsExpanded===true,newScreenshotInNewWindow:$('#newScreenshotInNewWindow').checked,lastCaptureMode},
       capture:{windowShadow:$('#captureShadowEnabled').checked},
       storage:{autoSave:$('#autoSaveEnabled').checked,directory:$('#storageDirectory').value,filenamePattern:$('#filenamePattern').value,format:$('#outputFormat').value,jpegQuality:Number($('#jpegQuality').value)},
-      editor:{strokeWidth:Number($('#defaultStrokeValue').dataset.value),fontSize:Number($('#defaultFontValue').dataset.value),stepSize:Number($('#defaultStepValue').dataset.value),annotationShadow:$('#defaultAnnotationShadow').checked,arrowHead:$('#defaultArrowHead').value},
+      editor:{strokeWidth:Number($('#defaultStrokeValue').dataset.value),fontSize:Number($('#defaultFontValue').dataset.value),stepSize:Number($('#defaultStepValue').dataset.value),blurRadius:Number($('#defaultBlurValue').dataset.value),pixelBlockSize:Number($('#defaultPixelValue').dataset.value),annotationShadow:$('#defaultAnnotationShadow').checked,arrowStyle:$('#defaultArrowStyle').value,colorPresets:personalColorPresets()},
       updates:{automatic:$('#automaticUpdateCheck').checked,lastCheckedAt:appInfo.updates?.lastCheckedAt||null,includePrereleases:false},
       recent:appInfo.recent||{}
     };
