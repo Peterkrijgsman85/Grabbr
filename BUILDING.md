@@ -1,6 +1,6 @@
 # Distributiebuilds maken
 
-## Bronvalidatie voor 0.7.7
+## Bronvalidatie voor 0.7.8
 
 De eenvoudigste route is dubbelklikken op de helper voor het lokale platform:
 
@@ -19,7 +19,7 @@ npm test
 npm run check
 ```
 
-De 0.7.7 source-only oplevering bouwt geen `.app`, `.exe`, MSI of MSIX. `npm run dist:*` hoort pas bij de latere platformrelease en niet bij deze bronvalidatie.
+De 0.7.8 source-only oplevering bouwt geen `.app`, `.exe`, MSI of MSIX. `npm run dist:*` hoort pas bij de latere platformrelease en niet bij deze bronvalidatie.
 
 ## Vooraf
 

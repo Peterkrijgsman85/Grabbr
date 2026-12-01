@@ -1,4 +1,4 @@
-Grabbr 0.7.7 — development source / lokaal te valideren
+Grabbr 0.7.8 — development source / lokaal te valideren
 
 Deze bron is niet definitief release-gevalideerd. De sandbox kon de npm-registry niet bereiken, waardoor de meegeleverde package-lock.json lokaal volledig moet worden gegenereerd en gevalideerd.
 

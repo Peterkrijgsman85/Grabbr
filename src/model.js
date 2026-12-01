@@ -141,11 +141,23 @@
     return item?.type === 'text';
   }
 
+  function supportsColor(item) {
+    return Boolean(item && ['arrow','line','rect','ellipse','pen','text','step'].includes(item.type));
+  }
+
   function supportsAnnotationShadow(item) {
     return Boolean(item && ['arrow','line','rect','ellipse','text','step'].includes(item.type));
   }
 
   function supportsArrowHead(item) { return item?.type === 'arrow'; }
+
+  const PROPERTY_TYPES=Object.freeze({
+    color:new Set(['arrow','line','rect','ellipse','pen','text','step']),
+    strokeWidth:new Set(['arrow','line','rect','ellipse','pen']),
+    fontSize:new Set(['text']),stepSize:new Set(['step']),blurRadius:new Set(['blur']),pixelBlockSize:new Set(['pixelate']),
+    arrowStyle:new Set(['arrow']),annotationShadow:new Set(['arrow','line','rect','ellipse','text','step'])
+  });
+  function propertyProfile(value){const type=typeof value==='string'?value:value?.type;const profile={};for(const[key,types]of Object.entries(PROPERTY_TYPES))profile[key]=types.has(type);return profile;}
 
   function duplicateAnnotation(item, dx = 16, dy = 16, id = null) {
     if (!item) return null;
@@ -173,5 +185,5 @@
     canRedo() { return this.index >= 0 && this.index < this.items.length - 1; }
   }
 
-  return { normalizeRect, rectContains, annotationBounds, hitTest, mapClientToDocument, resizeHandles, hitResizeHandle, resizeAnnotation, translateAnnotation, supportsStrokeWidth, supportsFontSize, supportsAnnotationShadow, supportsArrowHead, duplicateAnnotation, deepClone, History };
+  return { normalizeRect, rectContains, annotationBounds, hitTest, mapClientToDocument, resizeHandles, hitResizeHandle, resizeAnnotation, translateAnnotation, supportsStrokeWidth, supportsFontSize, supportsColor, supportsAnnotationShadow, supportsArrowHead, propertyProfile, duplicateAnnotation, deepClone, History };
 });

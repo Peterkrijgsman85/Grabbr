@@ -3,10 +3,12 @@
 const zlib = require('node:zlib');
 const path = require('node:path');
 const { normalizeAnnotations, assertUniqueAnnotations } = require('./annotation-ids.js');
+const { normalizeObscureIntensity } = require('./obscure-render.js');
 const PROJECT_FORMAT = 'grabbr-project';
 const SCHEMA_VERSION = 1;
 const MAX_ENTRY_BYTES = 100 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(['arrow','line','rect','ellipse','pen','text','step','blur','pixelate','redact']);
+const ANNOTATION_SHADOW_TYPES = new Set(['arrow','line','rect','ellipse','text','step']);
 
 const crcTable = (() => { const table = new Uint32Array(256); for (let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=(c&1)?0xedb88320^(c>>>1):c>>>1;table[n]=c>>>0;} return table; })();
 function crc32(buffer){let c=0xffffffff;for(const byte of buffer)c=crcTable[(c^byte)&0xff]^(c>>>8);return (c^0xffffffff)>>>0;}
@@ -39,6 +41,8 @@ function decodeZip(buffer){
 }
 function dataUrlToBuffer(dataUrl){const match=/^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl||''));if(!match)throw new Error('Projectbron is geen geldige PNG/JPEG-data.');return{mime:match[1],bytes:Buffer.from(match[2],'base64')};}
 function bufferToDataUrl(bytes,mime='image/png'){return `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`;}
+function normalizeAnnotationProperties(annotations){return(annotations||[]).map(item=>{const normalized={...item};if(ANNOTATION_SHADOW_TYPES.has(normalized.type))normalized.annotationShadow=normalized.annotationShadow===true;else delete normalized.annotationShadow;if(normalized.type==='blur')normalized.blurRadius=normalizeObscureIntensity('blur',normalized.blurRadius);if(normalized.type==='pixelate')normalized.pixelBlockSize=normalizeObscureIntensity('pixelate',normalized.pixelBlockSize);return normalized;});}
+const normalizeAnnotationShadows=normalizeAnnotationProperties;
 function validateDocument(document){
   if(!document||document.schemaVersion!==SCHEMA_VERSION||!document.scene||!Array.isArray(document.scene.annotations))throw new Error('Ongeldig of niet-ondersteund Grabbr-project.');
   assertUniqueAnnotations(document.scene.annotations);for(const item of document.scene.annotations){if(!ALLOWED_TYPES.has(item.type))throw new Error(`Onbekend annotatietype: ${item.type}`);}
@@ -47,7 +51,7 @@ function validateDocument(document){
 function encodeProject({scene,sourceDataUrl,currentDataUrl=null,previewDataUrl=null,name='Grabbr'}){
   const original=dataUrlToBuffer(sourceDataUrl);const current=currentDataUrl?dataUrlToBuffer(currentDataUrl):original;const sourceExt=original.mime==='image/jpeg'?'jpg':'png';const currentExt=current.mime==='image/jpeg'?'jpg':'png';
   const cleanScene=JSON.parse(JSON.stringify(scene||{}));delete cleanScene.baseDataUrl;delete cleanScene.originalDataUrl;
-  cleanScene.annotations=normalizeAnnotations(cleanScene.annotations||[],{seed:`${name}|encode`,repairDuplicates:true}).annotations;
+  cleanScene.annotations=normalizeAnnotationProperties(normalizeAnnotations(cleanScene.annotations||[],{seed:`${name}|encode`,repairDuplicates:true}).annotations);
   const document=validateDocument({schemaVersion:SCHEMA_VERSION,scene:cleanScene,editor:{selectedId:null},extensions:{}});
   const manifest={format:PROJECT_FORMAT,schemaVersion:SCHEMA_VERSION,createdAt:new Date().toISOString(),name:String(name).slice(0,120),entries:{document:'document.json',source:`source/original.${sourceExt}`,current:`source/current.${currentExt}`,preview:previewDataUrl?'preview.png':null},mime:{source:original.mime,current:current.mime}};
   const entries={'manifest.json':JSON.stringify(manifest,null,2),'document.json':JSON.stringify(document,null,2),[manifest.entries.source]:original.bytes,[manifest.entries.current]:current.bytes};if(previewDataUrl)entries['preview.png']=dataUrlToBuffer(previewDataUrl).bytes;return encodeZip(entries);
@@ -56,7 +60,7 @@ function decodeProject(buffer){
   const entries=decodeZip(buffer);if(!entries['manifest.json']||!entries['document.json'])throw new Error('Manifest of document ontbreekt.');let manifest,document;try{manifest=JSON.parse(entries['manifest.json']);document=JSON.parse(entries['document.json']);}catch{throw new Error('Project-JSON is beschadigd.');}
   if(manifest.format!==PROJECT_FORMAT||manifest.schemaVersion!==SCHEMA_VERSION)throw new Error('Niet-ondersteunde Grabbr-projectversie.');for(const value of Object.values(manifest.entries||{}))if(value!==null&&!safeEntryName(value))throw new Error('Manifest bevat een onveilig pad.');
   if(!document||document.schemaVersion!==SCHEMA_VERSION||!document.scene||!Array.isArray(document.scene.annotations))throw new Error('Ongeldig of niet-ondersteund Grabbr-project.');
-  const normalized=normalizeAnnotations(document.scene.annotations,{seed:`${manifest.name||'Grabbr'}|${manifest.createdAt||''}`,repairDuplicates:true});document.scene.annotations=normalized.annotations;document=validateDocument(document);
+  const normalized=normalizeAnnotations(document.scene.annotations,{seed:`${manifest.name||'Grabbr'}|${manifest.createdAt||''}`,repairDuplicates:true});document.scene.annotations=normalizeAnnotationProperties(normalized.annotations);document=validateDocument(document);
   const source=entries[manifest.entries.source],current=entries[manifest.entries.current];if(!source||!current)throw new Error('Projectbron ontbreekt.');const sourceDataUrl=bufferToDataUrl(source,manifest.mime?.source);const currentDataUrl=bufferToDataUrl(current,manifest.mime?.current);return{manifest,document,sourceDataUrl,currentDataUrl,idMigration:normalized.report,scene:{...document.scene,baseDataUrl:currentDataUrl,originalDataUrl:sourceDataUrl}};
 }
-module.exports={PROJECT_FORMAT,SCHEMA_VERSION,MAX_ENTRY_BYTES,safeEntryName,encodeZip,decodeZip,encodeProject,decodeProject,validateDocument,dataUrlToBuffer,bufferToDataUrl};
+module.exports={PROJECT_FORMAT,SCHEMA_VERSION,MAX_ENTRY_BYTES,safeEntryName,encodeZip,decodeZip,encodeProject,decodeProject,validateDocument,dataUrlToBuffer,bufferToDataUrl,normalizeAnnotationProperties,normalizeAnnotationShadows};

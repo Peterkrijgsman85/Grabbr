@@ -2,6 +2,25 @@
 
 Grabbr is een screenshottool voor **macOS en Windows** met vensterselectie, fullscreen gebiedsselectie, een instelbare vensterschaduw en een uitgebreide annotatie-editor. De app gebruikt geen account, backend of cloudopslag.
 
+## Nieuw in 0.7.8
+
+- **Recente screenshots** worden direct bij een cold start geladen; er is geen eerste nieuwe capture meer nodig om de bestaande geschiedenis zichtbaar te maken.
+- Klikken op Grabbr in het macOS Dock maakt en toont opnieuw een hoofdvenster wanneer alleen het menubalkicoon nog actief is. Een capture-overlay krijgt tijdens selectie voorrang, zodat Dock-activatie geen Grabbr-venster in de capture terugbrengt.
+- Globale hotkeys bewaren de gekozen venster- of schermactie totdat een eventueel nieuw hoofdvenster volledig geladen is. De sneltoets focust Grabbr dus niet alleen, maar levert de captureactie na renderer-ready alsnog af.
+- Automatisch starten bij OS-login gebeurt geminimaliseerd/op de achtergrond: Windows gebruikt de expliciete `--hidden` login-itemstart en macOS de native verborgen login-itemoptie.
+- OCR-gebiedsselectie verbergt **altijd** alle zichtbare Grabbr-vensters, ook vanuit het hoofdvenster en ook wanneer de algemene capture-instelling dit voor gewone captures uitschakelt.
+- De bestaande directe updatedownload is afgestemd op de releaseworkflow: macOS arm64 kiest eerst de exacte DMG en anders de ZIP; Windows x64 kiest de exacte Setup en biedt Portable aanvullend. Downloaden blijft handmatig en installeert niets automatisch.
+- Pijlen hebben twee echte, achteraf wijzigbare stijlen. **Modern** is standaard, recht en organisch afgerond met een subtiel smallere middenschacht en vollere uiteinden. **Klassiek** gebruikt een rechte schacht met constante lijndikte en een scherpe symmetrische pijlpunt met zijden van 45 graden. De stijl blijft behouden in undo/redo, copy/paste, export en `.grabbr`-projecten; legacy Rond/Scherp-instellingen migreren naar Modern/Klassiek.
+- De annotatie-optie **Schaduw** heeft een rechtstreekse booleanmapping: UIT rendert en exporteert geen annotatieschaduw; AAN rendert en exporteert de vaste Grabbr-schaduw. Nieuwe annotaties, geselecteerde annotaties, undo/redo en bestaande `.grabbr`-projecten gebruiken dezelfde waarde. Ontbrekende legacywaarden migreren veilig naar UIT.
+- **Vervagen** en **Pixelen** hebben elk een eigen intensiteit: blur-radius 2–40 px (standaard 14) en pixelblokgrootte 3–40 px (standaard 12). Beide waarden zijn via slider of handmatige px-invoer instelbaar voor nieuwe en geselecteerde regio's, worden live vanuit de originele screenshot gerenderd en blijven behouden in undo/redo, autosave, history reopen, export en `.grabbr`.
+- Een nieuwe tekstannotatie gebruikt een bewaakte single-submitflow. **Toevoegen** of Enter commit precies één tekst, sluit daarna de dialoog en focust de editor. Dubbele events worden genegeerd; bij lege invoer of een commitfout blijft de dialoog met een duidelijke melding open. De Tekst-tool blijft actief voor een volgende canvas-klik.
+- Het kleurpaneel bevat altijd vijf niet-overschrijfbare standaardkleuren: rood, oranje, groen, blauw en paars. Daarnaast kan de gebruiker globaal maximaal vijf persoonlijke presets toevoegen, wijzigen en verwijderen. De vrije kleurenkiezer blijft beschikbaar; presets worden alleen op kleurgeschikte annotaties toegepast en worden in Grabbr-instellingen opgeslagen, niet per screenshot of `.grabbr`-project.
+- De standaardkleurbolletjes gebruiken een expliciete volledige kleurvulling en contrastrijke selectie-/focusringen voor dark en light themes. De beheerknoppen voor persoonlijke presets zijn compacte 28px-controls, uitgelijnd met de swatches en voorzien van toegankelijke labels.
+- De vaste kleurvulling wordt nu zowel door CSP-veilige stylesheet-fallbacks als bij rendererinitialisatie via CSSOM gezet. Daardoor gedragen vaste en persoonlijke swatches zich identiek, ook wanneer de Content Security Policy inline HTML-stijlen blokkeert.
+- Het eigenschappenpaneel gebruikt één centrale type-matrix. Zonder selectie toont het uitsluitend defaults van de actieve tekentool; met selectie uitsluitend properties van dat object. Lijndikte, tekst-/stapgrootte, blur-/pixelintensiteit, pijlstijl, schaduw en kleur kunnen daardoor niet meer bij irrelevante annotatietypen zichtbaar of actief blijven. Toolwissel wist een oude selectie; undo/redo en projectreopen synchroniseren de matrix opnieuw.
+
+Magnetische kaderankers, snap-to-connectors, Bézier-curves en grab points zijn bewust uitgesteld tot 0.8.0. In 0.7.8 zijn geen connectorrelaties of curve-controlpoints toegevoegd.
+
 ## Nieuw in 0.7.7
 
 - **Bewerkbare `.grabbr`-projecten** gebruiken een gevalideerde ZIP-container met `schemaVersion: 1`, manifest, document, originele bron, actuele documentbron en preview. Annotaties blijven losse objecten met stabiele IDs en hun geometrie en stijl. Projecten worden alleen automatisch gemaakt bij een save-, copy- of historyactie wanneer er annotaties zijn; een bestaande projectstatus wordt niet gewist als annotaties later worden verwijderd.

@@ -16,11 +16,12 @@ test('close-self markeert suppressie vóór uitsluitend het huidige annotatieven
   assert.doesNotMatch(body, /createWindow|createAnnotationWindow|ensureMainWindow/);
 });
 
-test('macOS activate toont alleen bestaand hoofdvenster en maakt geen leeg venster', () => {
+test('macOS Dock-activate opent ook opnieuw een hoofdvenster vanuit alleen-menubalkstatus', () => {
   const match = main.match(/app\.on\('activate',[^\n]+/);
   assert.ok(match);
-  assert.match(match[0], /activateExistingMainWindow\(mainWindow\)/);
-  assert.doesNotMatch(match[0], /ensureMainWindow|createWindow/);
+  assert.match(match[0], /handleAppActivate/);
+  assert.match(main,/function handleAppActivate\(\)/);
+  assert.match(main,/activateMainWindow\(mainWindow,ensureMainWindow\)/);
 });
 
 test('window-all-closed houdt Grabbr actief zolang tray bestaat', () => {

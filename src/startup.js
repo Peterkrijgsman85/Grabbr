@@ -14,9 +14,16 @@
     const options = { openAtLogin: Boolean(enabled) };
     if (platform === 'win32') {
       options.path = execPath;
-      options.args = [];
+      options.args = enabled ? ['--hidden'] : [];
+    } else {
+      options.openAsHidden = Boolean(enabled);
     }
     return options;
+  }
+
+  function shouldStartHidden(platform, argv = [], nativeState = {}, desired = false) {
+    if (!isSupportedPlatform(platform) || !desired) return false;
+    return argv.includes('--hidden') || Boolean(nativeState?.wasOpenedAtLogin) || Boolean(nativeState?.wasOpenedAsHidden);
   }
 
   function normalizeState(platform, nativeState, desired = false) {
@@ -29,5 +36,5 @@
     };
   }
 
-  return { isSupportedPlatform, loginItemOptions, normalizeState };
+  return { isSupportedPlatform, loginItemOptions, normalizeState, shouldStartHidden };
 });

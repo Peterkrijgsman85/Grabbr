@@ -15,14 +15,14 @@ Stel geen GitHub-token in de app in. De releaseworkflow injecteert tijdens de ma
 
 1. Commit en push naar `develop`.
 2. Laat review/tests lopen en merge de bevestigde commit naar de stabiele branch `main`, `master` of `stable`.
-3. Controleer dat `package.json` exact de releaseversie bevat, bijvoorbeeld `0.7.7`.
+3. Controleer dat `package.json` exact de releaseversie bevat, bijvoorbeeld `0.7.8`.
 4. Maak de overeenkomstige tag op die stabiele commit en push hem:
 
    ```bash
    git checkout main
    git pull
-   git tag v0.7.7
-   git push origin v0.7.7
+   git tag v0.7.8
+   git push origin v0.7.8
    ```
 
 5. De workflow test eerst en bouwt daarna parallel macOS arm64 en Windows x64.

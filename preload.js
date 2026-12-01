@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('grabbr', {
   deleteHistory: id => ipcRenderer.invoke('history:delete', id),
   updateAnnotationContext: context => ipcRenderer.invoke('annotation:update-context', context),
   updateRecentScreenshotsExpanded: expanded => ipcRenderer.invoke('settings:update-carousel', expanded),
+  updateColorPresets: presets => ipcRenderer.invoke('settings:update-color-presets', presets),
   updateLastCaptureMode: mode => ipcRenderer.invoke('settings:update-last-capture', mode),
   completeAnnotationFlush: (token, result) => ipcRenderer.send('annotation:flush-complete', { token, result }),
   hideWindow: () => ipcRenderer.invoke('window:hide'),

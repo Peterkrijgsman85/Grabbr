@@ -14,13 +14,16 @@ class WindowLifecyclePolicy {
     return now >= this.suppressActivateUntil;
   }
 
-  activateExistingMainWindow(mainWindow) {
+  activateMainWindow(mainWindow, createWindow) {
     if (!this.shouldHandleActivate()) return false;
-    if (!mainWindow || mainWindow.isDestroyed?.()) return false;
-    mainWindow.show?.();
-    mainWindow.focus?.();
+    const target = !mainWindow || mainWindow.isDestroyed?.() ? createWindow?.() : mainWindow;
+    if (!target || target.isDestroyed?.()) return false;
+    target.show?.();
+    target.focus?.();
     return true;
   }
+
+  activateExistingMainWindow(mainWindow) { return this.activateMainWindow(mainWindow, null); }
 
   shouldQuitOnAllWindowsClosed(hasTray) {
     return !hasTray;
