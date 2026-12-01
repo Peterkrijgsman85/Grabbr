@@ -37,20 +37,24 @@ function exactAsset(assets,name){const matches=(Array.isArray(assets)?assets:[])
 function selectReleaseAssets(release,{repository,platform,arch}={}){
   const repo=normalizeRepository(repository),version=releaseVersion(release);
   if(!repo||!version||!release||release.draft||release.prerelease)throw new Error('Release of repository is niet geldig voor directe download.');
+  if(!((platform==='darwin'&&arch==='arm64')||(platform==='win32'&&arch==='x64')))throw new Error(`Directe download wordt niet ondersteund voor ${platform}/${arch}.`);
   const assets=release.assets||[];
+  const checksumName=`Grabbr-${version}-SHA256SUMS.txt`;
+  const checksums=validatedAsset(exactAsset(assets,checksumName),release,repo,checksumName,'checksums');
+  if(!checksums)throw new Error('Geen geldig SHA-256-manifest in deze release gevonden; direct downloaden is geblokkeerd.');
   if(platform==='darwin'&&arch==='arm64'){
     const dmgName=`Grabbr-${version}-macOS-arm64.dmg`,zipName=`Grabbr-${version}-macOS-arm64.zip`;
     const dmg=validatedAsset(exactAsset(assets,dmgName),release,repo,dmgName,'dmg');
     const zip=validatedAsset(exactAsset(assets,zipName),release,repo,zipName,'zip');
     if(!dmg&&!zip)throw new Error('Geen geldige Grabbr macOS arm64 DMG of ZIP in deze release gevonden.');
-    return {platform,arch,version,primary:dmg||zip,fallback:dmg?zip:null,portable:null};
+    return {platform,arch,version,primary:dmg||zip,fallback:dmg?zip:null,portable:null,checksums};
   }
   if(platform==='win32'&&arch==='x64'){
     const setupName=`Grabbr-${version}-Windows-x64-Setup.exe`,portableName=`Grabbr-${version}-Windows-x64-Portable.exe`;
     const setup=validatedAsset(exactAsset(assets,setupName),release,repo,setupName,'setup');
     const portable=validatedAsset(exactAsset(assets,portableName),release,repo,portableName,'portable');
     if(!setup)throw new Error('Geen geldige Grabbr Windows x64 Setup in deze release gevonden.');
-    return {platform,arch,version,primary:setup,fallback:null,portable};
+    return {platform,arch,version,primary:setup,fallback:null,portable,checksums};
   }
   throw new Error(`Directe download wordt niet ondersteund voor ${platform}/${arch}.`);
 }

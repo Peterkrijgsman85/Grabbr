@@ -7,7 +7,7 @@ if errorlevel 1 (
   goto :failed
 )
 
-echo Grabbr 0.7.8 - volledige lokale lockfile-validatie
+echo Grabbr 0.7.10 - volledige lokale lockfile-validatie
 echo Bronmap: %CD%
 echo.
 
@@ -61,6 +61,11 @@ if errorlevel 1 goto :failed
 echo.
 echo --- Statische JavaScript-controles ---
 call npm run check
+if errorlevel 1 goto :failed
+
+echo.
+echo --- Dependency-audit en CycloneDX-SBOM ---
+call npm run security:release
 if errorlevel 1 goto :failed
 
 echo.

@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('grabbr', {
   getAppInfo: () => ipcRenderer.invoke('app:info'),
+  rendererReady: () => ipcRenderer.invoke('window:renderer-ready'),
   updateShortcuts: settings => ipcRenderer.invoke('settings:update-shortcuts', settings),
   resetShortcuts: () => ipcRenderer.invoke('settings:reset-shortcuts'),
   chooseStorageDirectory: () => ipcRenderer.invoke('settings:choose-storage-directory'),

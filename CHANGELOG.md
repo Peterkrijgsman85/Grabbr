@@ -2,6 +2,48 @@
 
 Alle belangrijke wijzigingen aan Grabbr worden in dit bestand bijgehouden.
 
+## 0.7.10 — 2026-12-01
+
+### Toegevoegd
+
+- Echte packaged smoke-tests voor de unpacked macOS arm64- en Windows x64-app, met bewijs voor processtart, lokaal hoofdvenster, preload-bridge, renderer-ready, IPC-roundtrip, versie en runtimearchitectuur.
+- Release-evidence via een machineleesbaar npm-auditrapport en CycloneDX-SBOM; high/critical bevindingen of ontbrekende evidence blokkeren de draft-release.
+- Volledige native releasechecklist en een exact GitHub-uploadmanifest met toevoegen/vervangen/verwijderen en expliciete generated-folderuitsluitingen.
+- Een kleine zuivere lineaire padgeometriemodule als uitbreidingsgrens voor toekomstige Bézier-geometrie, zonder connectors of controlpoints te activeren.
+
+### Beveiligd
+
+- Alle BrowserWindows blokkeren onverwachte pop-ups, externe top-levelnavigatie en redirects. Alleen lokale bestanden binnen de expliciet toegestane appmap mogen in een Grabbr-venster laden.
+
+### Behouden
+
+- Alle 0.7.9-functionaliteit en fixes, in het bijzonder vensterhergebruik bij de eerste carousel-open na startup en directe updatedownload naar de OS-standaardmap Downloads met voortgang, veilige volgnaam en SHA-256-verificatie.
+
+### Releasebeleid
+
+- Geen nieuwe gebruikersfunctionaliteit. De volledige lockfile, `npm ci`, alle tests, statische checks, audit/SBOM, beide packaged smoke-tests en de relevante native checklist blijven harde gates vóór een definitieve releaseclaim.
+
+## 0.7.9 — 2026-12-01
+
+### Toegevoegd
+
+- Cryptografische verificatie van handmatige update-downloads tegen het exacte `Grabbr-<versie>-SHA256SUMS.txt` uit dezelfde GitHub-release, inclusief strikt manifestformaat, veilige assetkoppeling, zichtbare verificatiestatus en verwijdering bij mismatch.
+- Centrale annotatietyperegistratie voor toolgedrag, coördinaten, hit-testing, resize en properties, met stabiele endpointbeschrijvingen als structurele voorbereiding op de verbindingen van 0.8.0 zonder die functionaliteit al te activeren.
+- Aparte CI-workflow voor pull requests en stabiele branches en wekelijkse Dependabotconfiguratie voor npm en GitHub Actions.
+- Dubbelklikbare lokale macOS-developmentbuilder die na prerequisites-, lockfile-, test- en syntaxvalidatie een zelfstandige **Grabbr Development.app** maakt. De testapp gebruikt een aparte bundle-ID, userData-map, standaard screenshotmap en loginitemidentiteit en is expliciet alleen ad-hoc verzegeld, niet Developer ID-signed of genotariseerd.
+
+### Gewijzigd
+
+- Updatebestanden starten na een expliciete klik direct met downloaden naar de standaardmap **Downloads**. Er verschijnt geen locatiekeuze meer; bij een bestaande bestandsnaam kiest Grabbr automatisch een veilige volgnaam en toont meteen een voortgangsbalk.
+- Versie- en releaseassettests lezen de actuele pakketversie en exact gepinde builddependencies dynamisch uit de pakketmetadata in plaats van hardcoded releasenummers te dupliceren.
+- De releaseworkflow gebruikt actuele Node 24-actions die op volledige commit-SHA's zijn gepind, `npm ci` in alle jobs en verleent schrijfrechten alleen aan de uiteindelijke draft-releasejob.
+- De privacydocumentatie onderscheidt lokale appfunctionaliteit van de configureerbare GitHub-updatecontrole en expliciete updatedownload.
+
+### Opgelost
+
+- `CaptureActionDispatcher.clear()` leest geen `webContents` meer nadat een `BrowserWindow` is vernietigd. De venster-ID wordt vóór teardown vastgelegd, waarmee de gemelde `TypeError: Object has been destroyed` is afgedekt.
+- Wanneer **Nieuwe screenshot in nieuw venster openen** uit staat, wordt ook bij de eerste openactie na opstarten het bestaande lege hoofdvenster veilig als annotatievenster hergebruikt. Een renderer-ready-handshake voorkomt dat vroege history-, project- of capturepayloads verloren gaan; registry-cleanup, projectautosave en historycontext blijven bij deze promotie intact.
+
 ## 0.7.8 — 2026-12-01
 
 ### Toegevoegd

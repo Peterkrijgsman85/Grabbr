@@ -8,6 +8,12 @@
 4. **Niet-destructief tot export:** annotaties blijven scene-objecten en worden pas bij kopiëren of opslaan gerasterd.
 5. **Veilige renderer:** context isolation, sandbox en een kleine IPC-whitelist.
 
+## Runtime-identiteit en lokale testbuild
+
+`src/app-identity.js` leidt de runtime-identiteit af uit de ingebedde pakketmetadata voordat de single-instance-lock wordt aangevraagd. De normale bron- en releasebuild blijven `Grabbr` / `com.grabbr.app` gebruiken. `electron-builder.development.js` injecteert uitsluitend voor de lokale testapp `grabbr.buildChannel: development`, waardoor de runtime **Grabbr Development** heet, `com.grabbr.app.development` gebruikt en `userData` naar `~/Library/Application Support/Grabbr Development` verplaatst. De standaard screenshotmap wordt overeenkomstig `~/Pictures/Grabbr Development`.
+
+De scheiding voorkomt dat instellingen, history, single-instance-lock en macOS-loginitem van een stabiele installatie worden hergebruikt. Globale hotkeys blijven per definitie systeembreed en kunnen dus nog steeds met een draaiende stabiele app conflicteren. De developmentconfig bouwt alleen het unpacked macOS `dir`-target, schakelt de release-updatebron uit en bevat een expliciete waarschuwing dat de lokale ad-hoc seal geen Developer ID-signature of notarization is.
+
 ## Datamodel
 
 Een document bestaat uit:
@@ -30,6 +36,10 @@ Ondersteunde annotatietypen:
 - `text`: positie, tekst en fontgrootte;
 - `step`: positie, radius en nummer;
 - `blur`, `pixelate`, `redact`: rechthoekige regio.
+
+`annotation-types.js` is vanaf 0.7.9 de centrale capabilityregistratie voor deze typen. De module beschrijft per type toolinteractie, coördinatenvorm, hit-testvorm, resizevorm en bewerkbare properties. `model.js` en `canvas-engine.js` consumeren die registratie in plaats van ieder een eigen typenlijst te onderhouden. Lijn en pijl publiceren bovendien stabiele `start`/`end`-endpointbeschrijvingen.
+
+0.7.10 trekt daarnaast de bestaande lineaire interpolatie en vectorberekening naar `path-geometry.js`. `arrow-style.js` gebruikt dit contract zonder de zichtbare klassieke of moderne pijlgeometrie te wijzigen. Het actieve padtype blijft uitsluitend `linear`; er zijn nog geen connectorrelaties, ankers, snapping of Bézier-controlpoints. 0.8.0 kan daardoor nieuwe padtypen naast het huidige lineaire contract toevoegen zonder de annotatie-ID- of propertylaag opnieuw te vermengen met renderwiskunde.
 
 ## Renderpipeline
 
@@ -94,8 +104,17 @@ Nieuwe tools kunnen worden toegevoegd met een object dat `pointerDown`, `pointer
 - CSP: `connect-src 'none'`.
 - Geen Node.js in de renderer.
 - Alleen vooraf gedefinieerde IPC-methoden.
-- Bestandsnamen worden door de native opslaan-dialoog gekozen.
+- `browser-window-security.js` wordt direct na constructie op ieder hoofd-, annotatie-, instellingen- en overlayvenster geïnstalleerd. `window.open` wordt altijd geweigerd; top-levelnavigatie en redirects mogen alleen naar lokale `file:`-bestanden onder de expliciet toegestane `src/`-map.
+- Externe GitHub-links blijven uitsluitend via gevalideerde main-process IPC-handlers en `shell.openExternal` naar de standaardbrowser lopen; ze worden nooit in Grabbr geladen.
+- Handmatige screenshotexports gebruiken de native opslaan-dialoog. Expliciet gestarte update-downloads gaan rechtstreeks naar de OS-standaardmap `Downloads`, met een veilige automatische volgnaam bij een bestaand bestand.
 - Geen stille uploads of automatische cloudintegraties.
+- Updatecontrole draait uitsluitend in het main process. Een expliciet gestarte download vereist een exact benoemde platformasset én het exacte SHA-256-manifest uit dezelfde release. De download wordt pas als voltooid vrijgegeven nadat de lokale bytes met de gepubliceerde digest overeenkomen; bij een mismatch wordt het bestand verwijderd.
+
+## Packaged smoke en supply-chainbewijs
+
+`packaged-smoke.js` is alleen actief wanneer een echte packaged app met de expliciete CI-omgevingsvariabele wordt gestart. De test schrijft atomisch een receipt nadat het hoofdvenster lokale content laadt, de preload-API zichtbaar is, `app:info` via IPC antwoordt en de renderer-ready-handshake slaagt. De macOS- en Windows-buildjobs valideren versie, platform, architectuur en Electron-runtime vóór packaging/upload. Normale gebruikersstarts raken dit pad niet.
+
+De testjob vereist een volledige lockfile en schone `npm ci`, draait tests en syntaxchecks, schrijft daarna een npm-auditrapport en een CycloneDX-SBOM. High/critical auditbevindingen en ontbrekende/ongeldige evidence zijn harde fouten. Gegenereerde evidence wordt als workflowartifact doorgegeven aan de Draft Release en hoort niet in de bronrepository.
 
 ## Fullscreen selectie-overlay
 
@@ -215,7 +234,7 @@ De vensterschaduw heeft alleen `enabled`. Renderwaarden zijn vast en de canvas w
 
 ## Update-detectie
 
-`update-check.js` bevat pure semver-, releasefilter-, interval- en URLvalidatie. `update-service.js` doet één publieke GitHub REST-call zonder token. Het main process gebruikt `net.fetch`, bewaart alleen `lastCheckedAt` en een tijdelijke status, en broadcast die naar vensters. Er is geen electron-updater, downloadfunctie, installatieactie of telemetrie. Externe navigatie loopt via een specifieke IPC-handler die alleen de release-URL van de geconfigureerde repository accepteert.
+`update-check.js` bevat pure semver-, releasefilter-, interval- en URLvalidatie. `update-service.js` doet één publieke GitHub REST-call zonder token. Het main process gebruikt `net.fetch`, bewaart alleen `lastCheckedAt` en een tijdelijke status, en broadcast die naar vensters. Een expliciete gebruikersactie downloadt exact één gevalideerde release-asset rechtstreeks naar de OS-standaardmap `Downloads`, kiest bij een naamconflict een vrije volgnaam, toont voortgang en verifieert SHA-256 voordat reveal/open beschikbaar wordt. Er is geen `electron-updater`, automatische installatieactie of telemetrie. Externe navigatie loopt via een specifieke IPC-handler die alleen de release-URL van de geconfigureerde repository accepteert.
 
 De releaseworkflow injecteert `${{ github.repository }}` uitsluitend in de gebouwde package metadata. Daardoor verwijst een releasebuild naar zijn werkelijke repository zonder hardcoded eigenaar in de bron.
 
@@ -281,4 +300,4 @@ Step placement gebruikt nadrukkelijk geen pointer capture en maakt geen `drag`-o
 
 ## Veilige release-assets
 
-`update-assets.js` accepteert alleen assets uit de geselecteerde niet-draft release van de exact geconfigureerde repository, met exact versiegebonden namen en een `github.com/<owner>/<repo>/releases/download/...` browser-download-URL. De DownloadItem-route staat uitsluitend HTTPS-redirects naar een beperkte GitHub-hostallowlist toe, gebruikt een native save-dialog, weigert traversal en bestaand-bestandoverschrijven, en exposeert alleen voortgang, voltooiing, tonen en openen. Er is geen install-, elevate- of auto-run-pad.
+`update-assets.js` accepteert alleen assets uit de geselecteerde niet-draft release van de exact geconfigureerde repository, met exact versiegebonden namen en een `github.com/<owner>/<repo>/releases/download/...` browser-download-URL. De DownloadItem-route staat uitsluitend HTTPS-redirects naar een beperkte GitHub-hostallowlist toe, schrijft zonder locatievraag naar de OS-standaardmap `Downloads`, kiest bij een naamconflict een veilige vrije volgnaam en exposeert alleen voortgang, voltooiing, tonen en openen. Traversal en overschrijven worden geweigerd. Er is geen install-, elevate- of auto-run-pad.

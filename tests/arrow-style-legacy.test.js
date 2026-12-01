@@ -13,8 +13,7 @@ const {
   modernGeometry
 } = require('../src/arrow-style.js');
 
-// Filename retained so an update overwrites the obsolete 0.7.7 release test in-place.
-test('0.7.8 gebruikt Modern als standaard, biedt Klassiek aan en migreert legacy pijlpuntstijlen', () => {
+test('Modern is standaard, Klassiek blijft beschikbaar en legacy pijlpuntstijlen migreren', () => {
   assert.equal(migrateSettings({}).editor.arrowStyle, 'modern');
   assert.equal(migrateSettings({ editor: { arrowStyle: 'modern' } }).editor.arrowStyle, 'modern');
   assert.equal(migrateSettings({ editor: { arrowStyle: 'classic' } }).editor.arrowStyle, 'classic');
@@ -29,7 +28,7 @@ test('0.7.8 gebruikt Modern als standaard, biedt Klassiek aan en migreert legacy
   assert.doesNotMatch(html, /<option value="(?:round|sharp)">/);
 });
 
-test('0.7.8 behoudt pijlstijl bij copy-paste en schaalt geometrie via de publieke geometriefuncties', () => {
+test('copy-paste behoudt pijlstijl en publieke geometriefuncties schalen met lijndikte', () => {
   const original = {
     id: 'arrow-a',
     type: 'arrow',

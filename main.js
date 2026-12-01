@@ -9,7 +9,7 @@ const { DEFAULTS, validateSettings } = require('./src/hotkeys.js');
 const { isSupportedPlatform, loginItemOptions, normalizeState, shouldStartHidden } = require('./src/startup.js');
 const { isOwnSourceName, filterExternalSources } = require('./src/capture-policy.js');
 const { detectClipboardCapabilities, writePngToSystemClipboard } = require('./src/system-clipboard.js');
-const { WindowRegistry } = require('./src/window-registry.js');
+const { WindowRegistry, selectReusableWindow } = require('./src/window-registry.js');
 const { DEFAULT_ANNOTATION_SETTINGS, normalizeAnnotationSettings } = require('./src/annotation-settings.js');
 const { buildTrayTemplate } = require('./src/tray-menu.js');
 const { loadRecentScreenshot } = require('./src/recent-screenshot.js');
@@ -19,8 +19,9 @@ const { normalizePersonalPresets } = require('./src/color-presets.js');
 const { filenameFromPattern, filenameForAttempt } = require('./src/filename-pattern.js');
 const { isCheckDue, normalizeRepository, isSafeReleaseUrl, isSafeRepositoryUrl } = require('./src/update-check.js');
 const { checkForUpdate } = require('./src/update-service.js');
-const { isExpectedAssetUrl, safeDownloadFilename } = require('./src/update-assets.js');
-const { observeDownloadItem } = require('./src/update-download.js');
+const { isExpectedAssetUrl, isAllowedDownloadRedirectUrl, safeDownloadFilename } = require('./src/update-assets.js');
+const { nextAvailableDownloadPath, observeDownloadItem } = require('./src/update-download.js');
+const { checksumForAsset, verifyFileChecksum } = require('./src/update-integrity.js');
 const { extractAndCopyText } = require('./src/ocr-service.js');
 const { writeTextToSystemClipboard } = require('./src/system-text-clipboard.js');
 const { completeOcrSelection } = require('./src/ocr-flow-controller.js');
@@ -33,9 +34,15 @@ const { encodeProject, decodeProject, bufferToDataUrl } = require('./src/project
 const { projectDecision } = require('./src/project-policy.js');
 const { captureSize, planDisplayOverlays } = require('./src/multi-display.js');
 const packageMetadata = require('./package.json');
+const { resolveAppIdentity, isolatedUserDataPath, defaultPicturesPath } = require('./src/app-identity.js');
+const { installBrowserWindowSecurity } = require('./src/browser-window-security.js');
+const { schedulePackagedSmoke } = require('./src/packaged-smoke.js');
 
-app.setName('Grabbr');
-if (process.platform === 'win32') app.setAppUserModelId(packageMetadata.build?.appId || 'com.grabbr.app');
+const appIdentity = resolveAppIdentity(packageMetadata);
+app.setName(appIdentity.name);
+const developmentUserDataPath = isolatedUserDataPath(app.getPath('appData'), appIdentity);
+if (developmentUserDataPath) app.setPath('userData', developmentUserDataPath);
+if (process.platform === 'win32') app.setAppUserModelId(appIdentity.appId);
 
 const electronClipboard = electron.clipboard;
 
@@ -57,10 +64,12 @@ let recent = { lastSavedPath: null };
 let updates = { automatic: true, lastCheckedAt: null, includePrereleases: false };
 let updateStatus = { state: 'idle', message: 'Nog niet gecontroleerd.' };
 let downloadedUpdatePath = null;
+let updateDownloadInProgress = false;
 const githubRepository = normalizeRepository(process.env.GRABBR_GITHUB_REPOSITORY || packageMetadata.grabbr?.githubRepository);
 let regionContext = null;
 const annotationWindows = new WindowRegistry();
 const annotationPayloads = new Map();
+const rendererReadyWindows = new Set();
 const captureHiddenWindows = new Map();
 const isMac = process.platform === 'darwin';
 const lifecyclePolicy = new WindowLifecyclePolicy();
@@ -79,7 +88,7 @@ let quitFlushComplete = false;
 function settingsPath() { return path.join(app.getPath('userData'), 'settings.json'); }
 
 async function loadSettings() {
-  const defaultDirectory = path.join(app.getPath('pictures'), 'Grabbr');
+  const defaultDirectory = defaultPicturesPath(app.getPath('pictures'), appIdentity);
   try {
     const parsed = JSON.parse(await fs.readFile(settingsPath(), 'utf8'));
     const migrated=migrateSettings(parsed,defaultDirectory);
@@ -132,7 +141,7 @@ function settingsSnapshot() {
 
 function broadcastSettings() {
   const snapshot = settingsSnapshot();
-  for (const win of [mainWindow, ...annotationWindows.values()]) {
+  for (const win of new Set([mainWindow, ...annotationWindows.values()])) {
     if (win && !win.isDestroyed()) win.webContents.send('settings:updated', snapshot);
   }
 }
@@ -155,27 +164,41 @@ async function performUpdateCheck({ manual = false } = {}) {
 }
 
 function updateDownloadStatus(status){updateStatus={...updateStatus,downloadStatus:{...status}};broadcastSettings();}
+async function expectedUpdateChecksum(downloads,asset){
+  const checksumAsset=downloads?.checksums;
+  if(!checksumAsset||!safeDownloadFilename(checksumAsset.name)||!isExpectedAssetUrl(checksumAsset.url,githubRepository,updateStatus.version,checksumAsset.name))throw new Error('Het SHA-256-manifest voor deze release ontbreekt of is ongeldig.');
+  updateDownloadStatus({state:'preparing',message:'Gepubliceerde SHA-256-controlewaarde ophalen…'});
+  const response=await net.fetch(checksumAsset.url,{headers:{Accept:'text/plain','User-Agent':`Grabbr/${app.getVersion()}`}});
+  if(!response?.ok)throw new Error(`SHA-256-manifest kon niet worden opgehaald (HTTP ${response?.status??'onbekend'}).`);
+  if(!isAllowedDownloadRedirectUrl(response.url||checksumAsset.url))throw new Error('SHA-256-manifest werd naar een niet-toegestane host omgeleid.');
+  return checksumForAsset(await response.text(),asset.name);
+}
 async function startUpdateDownload(event,assetKey='primary'){
   const parent=BrowserWindow.fromWebContents(event.sender)||mainWindow;
   const downloads=updateStatus.downloads,asset=downloads?.[assetKey];
   if(updateStatus.state!=='available'||!asset)return{ok:false,reason:'Geen geldige download voor dit platform beschikbaar. Gebruik Bekijk release.'};
   if(!safeDownloadFilename(asset.name)||!isExpectedAssetUrl(asset.url,githubRepository,updateStatus.version,asset.name))return{ok:false,reason:'De release-asset is niet veilig of hoort niet bij deze Grabbr-release.'};
-  const result=await dialog.showSaveDialog(parent,{title:`Download Grabbr ${updateStatus.version}`,defaultPath:path.join(app.getPath('downloads'),asset.name),buttonLabel:'Download',filters:[{name:path.extname(asset.name).slice(1).toUpperCase(),extensions:[path.extname(asset.name).slice(1)]}]});
-  if(result.canceled||!result.filePath){updateDownloadStatus({state:'cancelled',message:'Download geannuleerd.'});return{ok:false,canceled:true,reason:'Download geannuleerd.'};}
-  const destination=path.resolve(result.filePath);
-  if(path.basename(destination)!==asset.name)return{ok:false,reason:`Bewaar het bestand met de veilige assetnaam ${asset.name}.`};
-  try{await fs.access(destination);return{ok:false,reason:'Dit bestand bestaat al. Kies een andere map; Grabbr overschrijft downloads niet.'};}catch{}
-  const ses=parent?.webContents?.session||session.defaultSession;
-  return new Promise(resolve=>{
-    const onWillDownload=(_downloadEvent,item)=>{
-      clearTimeout(timeout);
-      const initialChain=[item.getURL?.(),...(item.getURLChain?.()||[])].filter(Boolean);if(!initialChain.includes(asset.url)){item.cancel();resolve({ok:false,reason:'Onverwachte download-URL geblokkeerd.'});return;}
-      observeDownloadItem(item,{destination,onStatus:updateDownloadStatus}).then(done=>{downloadedUpdatePath=done.filePath;resolve(done);}).catch(error=>resolve({ok:false,reason:error.message}));
-    };
-    const timeout=setTimeout(()=>{ses.removeListener('will-download',onWillDownload);resolve({ok:false,reason:'De download kon niet worden gestart.'});},10000);
-    ses.once('will-download',onWillDownload);
-    parent.webContents.downloadURL(asset.url);
-  });
+  if(updateDownloadInProgress)return{ok:false,reason:'Er wordt al een Grabbr-update gedownload.'};
+  updateDownloadInProgress=true;downloadedUpdatePath=null;
+  try{
+    updateDownloadStatus({state:'preparing',message:'Download voorbereiden…',percent:0});
+    const destination=await nextAvailableDownloadPath(app.getPath('downloads'),asset.name);
+    const expectedChecksum=await expectedUpdateChecksum(downloads,asset);
+    const webContents=parent?.webContents;
+    if(!webContents||webContents.isDestroyed())throw new Error('Het venster voor de update-download is niet meer beschikbaar.');
+    const ses=webContents.session||session.defaultSession;
+    return await new Promise(resolve=>{
+      const onWillDownload=(_downloadEvent,item)=>{
+        clearTimeout(timeout);
+        const initialChain=[item.getURL?.(),...(item.getURLChain?.()||[])].filter(Boolean);if(!initialChain.includes(asset.url)){item.cancel();updateDownloadStatus({state:'error',message:'Onverwachte download-URL geblokkeerd.'});resolve({ok:false,reason:'Onverwachte download-URL geblokkeerd.'});return;}
+        observeDownloadItem(item,{destination,onStatus:updateDownloadStatus,verify:filePath=>verifyFileChecksum(filePath,expectedChecksum)}).then(done=>{downloadedUpdatePath=done.filePath;resolve(done);}).catch(async error=>{downloadedUpdatePath=null;await fs.rm(destination,{force:true}).catch(()=>{});resolve({ok:false,reason:error.message});});
+      };
+      const timeout=setTimeout(()=>{ses.removeListener('will-download',onWillDownload);updateDownloadStatus({state:'error',message:'De download kon niet worden gestart.'});resolve({ok:false,reason:'De download kon niet worden gestart.'});},10000);
+      ses.once('will-download',onWillDownload);
+      try{webContents.downloadURL(asset.url);}catch(error){clearTimeout(timeout);ses.removeListener('will-download',onWillDownload);updateDownloadStatus({state:'error',message:error.message});resolve({ok:false,reason:error.message});}
+    });
+  }catch(error){updateDownloadStatus({state:'error',message:error.message});return{ok:false,reason:error.message};}
+  finally{updateDownloadInProgress=false;}
 }
 
 function nativeStartupState() {
@@ -251,9 +274,20 @@ function windowOptions(title) {
   return options;
 }
 
+function secureLocalWindow(win) {
+  return installBrowserWindowSecurity(win, {
+    allowedRoots:[path.join(__dirname, 'src')],
+    onBlocked:details=>{ if (!app.isPackaged) console.warn(`[Grabbr security] ${details.kind} geblokkeerd: ${details.url}`); }
+  });
+}
+
 function createWindow({ startHidden = false } = {}) {
   const win = new BrowserWindow(windowOptions('Grabbr'));
+  const windowId = win.id;
+  const captureActionId = win.webContents.id;
   mainWindow = win;
+  secureLocalWindow(win);
+  schedulePackagedSmoke(win,{isPackaged:app.isPackaged,exit:code=>app.exit(code)});
   win.loadFile(path.join(__dirname, 'src', 'index.html'), { query: { mode: 'home' } });
   win.setContentProtection(general.hideGrabbrDuringCapture);
   win.once('ready-to-show', () => { if (!startHidden && !regionContext && !overlayWindows.size && !win.isDestroyed()) win.show(); });
@@ -263,7 +297,15 @@ function createWindow({ startHidden = false } = {}) {
       win.hide();
     }
   });
-  win.on('closed', () => { captureActionDispatcher.clear(win); if(mainWindow===win)mainWindow = null; });
+  win.on('focus', () => { if (annotationWindows.has(windowId)) lastActiveAnnotationWindow = win; });
+  win.on('closed', () => {
+    captureActionDispatcher.clear(captureActionId);
+    rendererReadyWindows.delete(captureActionId);
+    annotationPayloads.delete(captureActionId);
+    annotationWindows.remove(windowId);
+    if (lastActiveAnnotationWindow === win) lastActiveAnnotationWindow = null;
+    if(mainWindow===win)mainWindow = null;
+  });
   return win;
 }
 
@@ -292,9 +334,11 @@ function createAnnotationWindow(payload) {
   const normalized = annotationPayload(payload);
   const title = `Grabbr — ${String(payload.name || 'Screenshot').slice(0, 80)}`;
   const win = new BrowserWindow(windowOptions(title));
+  const windowId = win.id;
   const webContentsId = win.webContents.id;
   annotationWindows.add(win);
   annotationPayloads.set(webContentsId, normalized);
+  secureLocalWindow(win);
   win.setContentProtection(general.hideGrabbrDuringCapture);
   win.loadFile(path.join(__dirname, 'src', 'index.html'), { query: { mode: 'annotation' } });
   win.once('ready-to-show', () => { win.show(); win.focus(); });
@@ -305,19 +349,17 @@ function createAnnotationWindow(payload) {
     requestAnnotationFlush(win).then(result => { if (result.ok && !win.isDestroyed()) { win.__grabbrAutosaveFlushed = true; win.close(); } });
   });
   win.on('closed', () => {
+    rendererReadyWindows.delete(webContentsId);
     annotationPayloads.delete(webContentsId);
-    annotationWindows.remove(win);
+    annotationWindows.remove(windowId);
     if (lastActiveAnnotationWindow === win) lastActiveAnnotationWindow = null;
   });
   return win;
 }
 
 function reusableAnnotationWindow(requester = null) {
-  if (requester && annotationWindows.has(requester) && !requester.isDestroyed()) return requester;
-  if (lastActiveAnnotationWindow && annotationWindows.has(lastActiveAnnotationWindow) && !lastActiveAnnotationWindow.isDestroyed()) return lastActiveAnnotationWindow;
   const focused=BrowserWindow.getFocusedWindow();
-  if(focused&&annotationWindows.has(focused)&&!focused.isDestroyed())return focused;
-  return annotationWindows.values().find(win=>win&&!win.isDestroyed())||null;
+  return selectReusableWindow({registry:annotationWindows,requester,lastActive:lastActiveAnnotationWindow,focused,mainWindow});
 }
 
 async function requestAnnotationFlush(win, timeoutMs = 4000) {
@@ -352,15 +394,19 @@ async function openAnnotationPayload(payload, requester = null) {
   }
   const reusable=reusableAnnotationWindow(requester);
   if(!reusable){const win=createAnnotationWindow(normalized);return{ok:true,windowId:win.id,reused:false};}
-  const flushed=await requestAnnotationFlush(reusable);
-  if(!flushed.ok){const win=createAnnotationWindow(normalized);return{ok:true,windowId:win.id,reused:false,reason:'Bestaand venster niet hergebruikt omdat projectautosave niet kon worden bevestigd.'};}
+  const alreadyAnnotation=annotationWindows.has(reusable);
+  if(alreadyAnnotation){
+    const flushed=await requestAnnotationFlush(reusable);
+    if(!flushed.ok){const win=createAnnotationWindow(normalized);return{ok:true,windowId:win.id,reused:false,reason:'Bestaand venster niet hergebruikt omdat projectautosave niet kon worden bevestigd.'};}
+  }
   if(reusable.isDestroyed()) { const win=createAnnotationWindow(normalized);return{ok:true,windowId:win.id,reused:false}; }
+  if(!alreadyAnnotation)annotationWindows.add(reusable);
   reusable.__grabbrAutosaveFlushed=false;
   annotationPayloads.set(reusable.webContents.id,normalized);
-  reusable.webContents.send('annotation:replace',normalized);
+  if(rendererReadyWindows.has(reusable.webContents.id))reusable.webContents.send('annotation:replace',normalized);
   reusable.setTitle(`Grabbr — ${String(normalized.name).slice(0,80)}`);
   reusable.show();reusable.focus();lastActiveAnnotationWindow=reusable;
-  return{ok:true,windowId:reusable.id,reused:true};
+  return{ok:true,windowId:reusable.id,reused:true,promoted:!alreadyAnnotation};
 }
 
 function ensureMainWindow() {
@@ -496,10 +542,12 @@ function trayMenuIcons(){
 function openSettingsWindow(){
   if(settingsWindow&&!settingsWindow.isDestroyed()){settingsWindow.show();settingsWindow.focus();settingsWindow.webContents.send('settings:open');return settingsWindow;}
   settingsWindow=new BrowserWindow({...windowOptions('Grabbr — Instellingen'),width:820,height:680,minWidth:720,minHeight:580});
+  const settingsWebContentsId=settingsWindow.webContents.id;
+  secureLocalWindow(settingsWindow);
   settingsWindow.setContentProtection(general.hideGrabbrDuringCapture);
   settingsWindow.loadFile(path.join(__dirname,'src','index.html'),{query:{mode:'settings'}});
   settingsWindow.once('ready-to-show',()=>{settingsWindow.show();settingsWindow.focus();settingsWindow.webContents.send('settings:open');});
-  settingsWindow.on('closed',()=>{settingsWindow=null;});return settingsWindow;
+  settingsWindow.on('closed',()=>{rendererReadyWindows.delete(settingsWebContentsId);settingsWindow=null;});return settingsWindow;
 }
 function refreshTrayMenu(){
   if(!tray)return;
@@ -516,7 +564,7 @@ function refreshTrayMenu(){
 }
 
 function applyCaptureVisibilityProtection() {
-  for(const win of [mainWindow,settingsWindow,...annotationWindows.values()]) if(win&&!win.isDestroyed()) win.setContentProtection(general.hideGrabbrDuringCapture);
+  for(const win of new Set([mainWindow,settingsWindow,...annotationWindows.values()])) if(win&&!win.isDestroyed()) win.setContentProtection(general.hideGrabbrDuringCapture);
 }
 
 async function showLastScreenshotMessage(message) {
@@ -578,7 +626,7 @@ async function beginRegionCapture(requester = activeGrabbrWindow(), action = 'ca
   const hiddenWindows=[];
   const mustHideGrabbr=action==='ocr'||general.hideGrabbrDuringCapture;
   if(mustHideGrabbr){
-    for(const win of [mainWindow,settingsWindow,...annotationWindows.values()]) if(win&&!win.isDestroyed()&&win.isVisible()){hiddenWindows.push(win);win.hide();}
+    for(const win of new Set([mainWindow,settingsWindow,...annotationWindows.values()])) if(win&&!win.isDestroyed()&&win.isVisible()){hiddenWindows.push(win);win.hide();}
   }
   regionContext = { requester, wasVisible: requesterWasVisible, hiddenWindows, action };
   regionSelectionWon = false;
@@ -596,6 +644,7 @@ async function beginRegionCapture(requester = activeGrabbrWindow(), action = 'ca
       fullscreenable: false, enableLargerThanScreen: true, hasShadow: false,
       webPreferences: { preload: path.join(__dirname, 'overlay-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
     });
+    secureLocalWindow(overlayWindow);
     overlayWindows.set(plan.displayId,overlayWindow);
     overlayWindow.setAlwaysOnTop(true, 'screen-saver');
     overlayWindow.setContentProtection(true);
@@ -694,6 +743,10 @@ ipcMain.handle('app:info', () => ({
   ...settingsSnapshot(),
   screenPermission: isMac ? systemPreferences.getMediaAccessStatus('screen') : 'granted'
 }));
+ipcMain.handle('window:renderer-ready', event => {
+  rendererReadyWindows.add(event.sender.id);
+  return annotationPayloads.get(event.sender.id) || null;
+});
 ipcMain.handle('annotation:get-initial', event => annotationPayloads.get(event.sender.id) || null);
 ipcMain.handle('annotation:open', async (event, payload) => openAnnotationPayload(payload,BrowserWindow.fromWebContents(event.sender)));
 ipcMain.handle('project:open-dialog',async event=>{const parent=BrowserWindow.fromWebContents(event.sender)||mainWindow;const result=await dialog.showOpenDialog(parent,{title:'Grabbr-project openen',properties:['openFile'],filters:[{name:'Grabbr-project',extensions:['grabbr']}]});if(result.canceled||!result.filePaths[0])return{canceled:true};return openProjectFile(result.filePaths[0],{requester:parent});});
@@ -708,6 +761,7 @@ ipcMain.handle('window:close-self', event => {
 ipcMain.handle('window:close-empty-home',event=>{
   const win=BrowserWindow.fromWebContents(event.sender);
   if(!win||win!==mainWindow)return {ok:false};
+  if(annotationWindows.has(win)||annotationPayloads.has(event.sender.id))return {ok:false,reason:'Het hoofdvenster bevat inmiddels een screenshot en wordt niet gesloten.'};
   mainWindow=null;win.destroy();return {ok:true};
 });
 ipcMain.handle('window:minimize-self',event=>{
@@ -779,7 +833,7 @@ ipcMain.handle('capture:start-region', async event => {
 ipcMain.handle('capture:start-ocr',async event=>{const requester=BrowserWindow.fromWebContents(event.sender)||activeGrabbrWindow();try{await beginRegionCapture(requester,'ocr');return{ok:true};}catch(error){restoreRegionRequester();if(requester&&!requester.isDestroyed()){requester.show();requester.focus();}return{ok:false,reason:error.message};}});
 ipcMain.handle('capture:hide-grabbr-windows',event=>{
   if(!general.hideGrabbrDuringCapture)return {hidden:false};
-  const hidden=[];for(const win of [mainWindow,...annotationWindows.values()])if(win&&!win.isDestroyed()&&win.isVisible()){hidden.push(win);win.hide();}
+  const hidden=[];for(const win of new Set([mainWindow,...annotationWindows.values()]))if(win&&!win.isDestroyed()&&win.isVisible()){hidden.push(win);win.hide();}
   captureHiddenWindows.set(event.sender.id,hidden);return {hidden:true};
 });
 ipcMain.handle('capture:restore-grabbr-windows',event=>{

@@ -6,12 +6,9 @@
   const S = window.GrabbrCoordinateSpace;
   const I = window.GrabbrAnnotationIds;
   const A = window.GrabbrArrowStyle;
+  const T = window.GrabbrAnnotationTypes || (typeof require === 'function' ? require('./annotation-types.js') : null);
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
-  const TOOL_BEHAVIORS = Object.freeze({
-    select:'selection', arrow:'drag', rect:'drag', ellipse:'drag', line:'drag', pen:'drag',
-    text:'atomic', step:'atomic', blur:'drag', pixelate:'drag', redact:'drag', crop:'drag'
-  });
-  const DRAG_DRAW_TOOLS = new Set(['rect','arrow','line','ellipse','blur','pixelate','redact','crop']);
+  const DRAG_DRAW_TOOLS = new Set(T.dragCompletionTypes());
   const OBSCURE_TOOLS = new Set(['blur','pixelate']);
   const MIN_DRAG_DISTANCE = 4;
 
@@ -111,8 +108,8 @@
 
     isReady(){return Boolean(this.imageReady!==false&&this.image&&this.space);}
     setInteractionEnabled(enabled){this.interactionEnabled=Boolean(enabled);this.callbacks.onDiagnostic?.('interaction-readiness',{ready:this.interactionEnabled,imageReady:this.isReady()});}
-    static supportsTool(tool){return Object.prototype.hasOwnProperty.call(TOOL_BEHAVIORS,tool);}
-    static toolBehavior(tool){return TOOL_BEHAVIORS[tool]||null;}
+    static supportsTool(tool){return T.supportsTool(tool);}
+    static toolBehavior(tool){return T.toolBehavior(tool);}
 
     getMargin() {
       if (!this.shadow.enabled) return 0;
