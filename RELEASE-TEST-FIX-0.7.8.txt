@@ -1,0 +1,16 @@
+Grabbr 0.7.8 — GitHub Actions testcorrectie
+Datum: 2026-12-01
+
+AANGEPAST
+- tests/arrow-head-077.test.js controleert nu de 0.7.8-specificatie Modern/Klassiek.
+- Legacy round/sharp wordt uitsluitend als compatibiliteitsmigratie getest.
+- Copy/paste behoudt arrowStyle.
+- Schaalgedrag wordt via classicGeometry/modernGeometry gecontroleerd, niet via de verwijderde rendererconstante width * 4.1.
+- tests/version-077.test.js controleert 0.7.8, package/lock-consistentie en exact gepinde Electron/electron-builder-versies.
+- De overige tests zijn gecontroleerd op vergelijkbare verouderde 0.7.7-versie- en implementatieverwachtingen.
+
+BELANGRIJK VOOR DE REPOSITORY
+De bestandsnamen met -077 zijn bewust behouden zodat een upload/commit de achtergebleven bestanden in de bestaande repository overschrijft. Verwijder de tests niet zonder de equivalente 0.7.8-dekking te behouden.
+
+PACKAGE-LOCK
+De beschikbare source-ZIP in deze werkomgeving bevat alleen rootmetadata in package-lock.json. Gebruik bij het toepassen van deze testcorrectie de volledige package-lock.json uit de GitHub-releasecommit waarvoor npm ci al slaagde. De test tests/package-lock.test.js blijft bewust actief en voorkomt een release met een onvolledige lockfile.

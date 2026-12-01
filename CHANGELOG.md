@@ -23,6 +23,7 @@ Alle belangrijke wijzigingen aan Grabbr worden in dit bestand bijgehouden.
 - De vijf standaardkleurbolletjes zijn weer volledig gevuld; active/focus-ringen blijven contrastrijk in dark en light themes. Plus/min voor persoonlijke presets zijn verkleind en responsief uitgelijnd zonder functionaliteitswijziging.
 - De standaardkleuren gebruiken niet langer door CSP geblokkeerde inline HTML-custom-properties. CSS-fallbacks en rendererinitialisatie vullen alle vijf swatches aantoonbaar; een echte Chromium DOM-test controleert computed backgrounds, persoonlijke presets, active-state en compacte controls.
 - Eigenschappen worden nu centraal per tool/annotatietype gemapt. Verborgen irrelevante controls zijn ook echt disabled; toolwissels scheiden defaults van geselecteerde-objectproperties en project/history/undo-herstel laat geen stale sliders achter. Een echte Chromium-integratietest doorloopt alle tools en annotatietypen.
+- De achtergebleven 0.7.7-releasegates voor pijlpuntstijl en pakketversie zijn bijgewerkt voor 0.7.8. De tests controleren nu Modern/Klassiek, veilige migratie van legacy `round`/`sharp`, copy/paste en schaalgedrag via publieke geometrie in plaats van een verouderde rendererconstante, plus consistente 0.7.8-versies en exact gepinde builddependencies.
 
 ### Bewust uitgesteld
 
