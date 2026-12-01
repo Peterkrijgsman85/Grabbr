@@ -77,7 +77,7 @@ test('Windowsjob garandeert x64 NSIS Setup en Portable zonder fragiel runnerlabe
   const runner = scalar(windowsJob, 'runs-on');
   assert.ok(/^windows-(?:latest|\d{4})$/.test(runner || ''), `Niet-ondersteunde Windows runnerconfiguratie: ${runner}`);
   assert.match(windowsJob, /PROCESSOR_ARCHITECTURE -ne 'AMD64'/);
-  assert.match(windowsJob, /--win nsis portable --x64/);
+  assert.match(windowsJob, /--win dir nsis portable --x64/);
   assert.match(windowsJob, /Windows-x64-Setup\.exe/);
   assert.match(windowsJob, /Windows-x64-Portable\.exe/);
 });

@@ -2,6 +2,27 @@
 
 Grabbr is een screenshottool voor **macOS en Windows** met vensterselectie, fullscreen gebiedsselectie, een instelbare vensterschaduw en een uitgebreide annotatie-editor. De app gebruikt geen account, backend of cloudopslag.
 
+## Nieuw in 0.7.10
+
+0.7.10 is bewust de laatste onderhouds- en stabilisatierelease vóór 0.8.0 en voegt geen gebruikersfunctionaliteit toe.
+
+- De native releaseworkflow start de echte unpacked app op macOS arm64 en Windows x64 en valideert hoofdvenster, lokale `file:`-content, preload-API, renderer-ready en een echte IPC-roundtrip vóór artifacts worden geaccepteerd.
+- Ieder hoofd-, annotatie-, instellingen- en overlayvenster weigert nieuwe vensters, externe navigatie en redirects. Externe GitHub-pagina's blijven uitsluitend via de bestaande gevalideerde main-processhandlers naar de standaardbrowser lopen.
+- De releasegate maakt een npm-auditrapport en CycloneDX-SBOM. High/critical dependencybevindingen, ontbrekende evidence, een onvolledige lockfile, falende tests of checks blokkeren de release.
+- `NATIVE-RELEASE-CHECKLIST.md` legt de volledige macOS- en Windows-praktijktest vast; `GITHUB-UPLOAD-MANIFEST-0.7.10.md` noemt exact welke bestanden bij handmatige GitHub-upload moeten worden toegevoegd, vervangen en verwijderd.
+- Lineaire padgeometrie is in een kleine zuivere module ondergebracht. Bestaande lijn- en pijlweergave blijft gelijk; connectors, snapping en Bézier-controlpoints worden nog niet geactiveerd.
+- De bevestigde 0.7.9-fixes blijven behouden: veilig vensterhergebruik direct na opstarten en updatedownload zonder locatievraag naar de standaardmap **Downloads**, inclusief voortgang, naamconflictafhandeling en SHA-256-verificatie.
+
+## Nieuw in 0.7.9
+
+- Opruimen van een vernietigd hoofdvenster leest niet langer `webContents.id` nadat Electron het object heeft vernietigd. De capture-actiondispatcher bewaart de stabiele ID vooraf en dekt de gemelde `TypeError: Object has been destroyed` af met een regressietest.
+- Handmatig gedownloade updates worden vóór reveal/open byte-voor-byte gecontroleerd tegen het exacte `Grabbr-<versie>-SHA256SUMS.txt` van dezelfde GitHub-release. Ontbrekende, dubbele, onveilige of afwijkende checksums blokkeren de download; een afgekeurd bestand wordt verwijderd.
+- Na een expliciete downloadklik gebruikt Grabbr zonder locatievraag de OS-standaardmap **Downloads** en toont meteen een voortgangsbalk. Een bestaande asset wordt niet overschreven; Grabbr kiest automatisch een veilige volgnaam.
+- De releaseworkflow gebruikt Node 24-compatibele Actions die op volledige, onveranderlijke commit-SHA's zijn gepind, minimale tokenrechten en `npm ci` in alle jobs. Een aparte CI-workflow test pull requests en stabiele branches; Dependabot onderhoudt npm en GitHub Actions wekelijks.
+- Versietests lezen de actuele pakketversie en dependencyversies dynamisch uit `package.json` en `package-lock.json`. Een toekomstige release vereist daardoor geen tweede hardcoded versietest meer.
+- Een nieuw dubbelklikbaar `build-macos-development-app.command` maakt lokaal een zelfstandige **Grabbr Development.app** met aparte bundle-ID, gebruikersdata, screenshotmap en loginitemidentiteit, zodat macOS-integraties zonder `npm start` kunnen worden getest.
+- `annotation-types.js` centraliseert toolgedrag, coördinatenvormen, resizegedrag, properties en stabiele endpointbeschrijvingen. De editor behoudt exact dezelfde zichtbare functies, maar lijn- en pijlpunten hebben nu een uitbreidingsgrens voor de geplande verbindingen in 0.8.0.
+
 ## Nieuw in 0.7.8
 
 - **Recente screenshots** worden direct bij een cold start geladen; er is geen eerste nieuwe capture meer nodig om de bestaande geschiedenis zichtbaar te maken.
@@ -36,15 +57,23 @@ Magnetische kaderankers, snap-to-connectors, Bézier-curves en grab points zijn 
 
 Smart connectors, magnetische kaderpunten en Bézier-control points zijn bewust geen onderdeel van 0.7.7. De stabiele object-IDs en uitbreidbare projectvelden bereiden een latere migratie voor zonder 0.7.7-projecten te breken.
 
+### Echte lokale macOS-development-app bouwen
+
+Dubbelklik op macOS op `build-macos-development-app.command`. De helper controleert macOS, Node.js 22+, npm en de Xcode Command Line Tools, valideert de lockfilemetadata, kopieert de bron naar een tijdelijke bouwmap en voert daar `npm ci`, alle tests, statische controles en een unpacked electron-builder-build uit. Bij een nog onvolledige bron-lockfile genereert hij alleen in die tijdelijke kopie de dependencyboom; de bestaande bronmap, `package-lock.json`, GitHub-tags en releaseworkflow worden niet gewijzigd.
+
+Het resultaat staat in `local-macos-build/Grabbr Development.app` en kan daarna rechtstreeks vanuit Finder worden gestart, zonder `npm start` of een geopende bron-Terminal. Deze lokale app gebruikt de aparte bundle-ID `com.grabbr.app.development`, de gebruikersmap `~/Library/Application Support/Grabbr Development` en standaard `~/Pictures/Grabbr Development`. Daardoor deelt hij geen instellingen, history, single-instance-lock of standaard screenshotmap met een stabiele Grabbr-installatie. Ook de macOS-loginitemregistratie verwijst naar de developmentbundle en het developmentpad.
+
+De app heet zichtbaar **Grabbr Development**. Hij wordt alleen lokaal ad-hoc verzegeld, is **niet Developer ID-signed en niet genotariseerd**, en mag niet als officiële release worden verspreid. Notificatiebranding van deze build is daarom niet representatief voor een uiteindelijke signed/notarized app. Test wel Dock-activatie, menubalk, globale hotkeys, window lifecycle en het loginitem. Schakel **Start met besturingssysteem** in de development-app weer uit voordat je de app definitief verwijdert. Zie `BUILDING.md` voor de volledige checklist.
+
 ### Development source lokaal valideren
 
-Pak de bron uit en dubbelklik op `generate-lockfile-macos.command` op macOS of `generate-lockfile-windows.bat` op Windows. De helper controleert Node.js/npm, genereert de volledige `package-lock.json`, maakt `node_modules` schoon, voert `npm ci --ignore-scripts --no-audit --no-fund` uit en draait `npm test` plus `npm run check`. Het venster blijft open met een duidelijke SUCCESS/FAILED-status. Zie ook `LOCAL-VALIDATION.txt`.
+Pak de bron uit en dubbelklik op `generate-lockfile-macos.command` op macOS of `generate-lockfile-windows.bat` op Windows. De helper controleert Node.js/npm, genereert de volledige `package-lock.json`, maakt `node_modules` schoon, voert `npm ci --ignore-scripts --no-audit --no-fund` uit en draait `npm test`, `npm run check` en `npm run security:release`. Het venster blijft open met een duidelijke SUCCESS/FAILED-status. Zie ook `LOCAL-VALIDATION.txt` en `NATIVE-RELEASE-CHECKLIST.md`.
 
 ## Nieuw in 0.7.6
 
 Instellingen bevat nu **Over** met het Grabbr-logo, productnaam, dynamische runtimeversie en het daadwerkelijk actieve platform en architectuur. De updatebediening is vanuit Algemeen naar Over verplaatst. Het scherm toont alleen bij een nieuwere gepubliceerde release de updateversie en **Bekijk release**. **GitHub** gebruikt dezelfde geïnjecteerde `grabbr.githubRepository`-metadata als de updatechecker en opent uitsluitend een gevalideerde exacte repository-URL.
 
-De updatecontrole kan een strikt gevalideerde publieke release-asset voor het actieve platform downloaden via de `browser_download_url` uit GitHubs API-respons. Grabbr toont voortgang en kan het voltooide bestand tonen of openen, maar installeert of start een update nooit automatisch. Bij ontbrekende of ambigue assets blijft **Bekijk release** de fallback. Automatische controle blijft maximaal eenmaal per 24 uur; **Nu controleren** controleert direct.
+De updatecontrole kan een strikt gevalideerde publieke release-asset voor het actieve platform downloaden via de `browser_download_url` uit GitHubs API-respons. Na een expliciete klik wordt het bestand rechtstreeks in de OS-standaardmap **Downloads** bewaard en verschijnt direct de voortgang; een bestaand bestand krijgt een veilige volgnaam. Grabbr kan het voltooide bestand tonen of openen, maar installeert of start een update nooit automatisch. Bij ontbrekende of ambigue assets blijft **Bekijk release** de fallback. Automatische controle blijft maximaal eenmaal per 24 uur; **Nu controleren** controleert direct.
 
 ## Release-infrastructuur 0.7.5
 
@@ -95,13 +124,13 @@ In source/development mode logt Grabbr de OCR-fasen naar de terminal met prefix 
 
 ### Update-detectie
 
-Onder **Instellingen → Algemeen** staat **Automatisch controleren op updates**, standaard aan. Grabbr controleert bij opstarten en daarna maximaal eenmaal per 24 uur. **Nu controleren** omzeilt alleen het interval; de app downloadt of installeert niets. Draft releases en standaard ook pre-releases worden genegeerd. Bij een nieuwere versie opent **Bekijk release** uitsluitend een gevalideerde `https://github.com/<owner>/<repo>/releases/...`-URL in de standaardbrowser.
+Onder **Instellingen → Over** staat **Automatisch controleren op updates**, standaard aan. Grabbr controleert bij opstarten en daarna maximaal eenmaal per 24 uur. **Nu controleren** omzeilt alleen het interval en installeert nooit iets. Draft releases en standaard ook pre-releases worden genegeerd. Bij een nieuwere versie opent **Bekijk release** uitsluitend een gevalideerde `https://github.com/<owner>/<repo>/releases/...`-URL in de standaardbrowser. Een expliciet gestarte platformdownload gaat zonder locatievraag naar de OS-standaardmap **Downloads**, toont direct voortgang en wordt vóór reveal/open gecontroleerd tegen het SHA-256-manifest van dezelfde release.
 
 Releasebuilds krijgen de echte repository automatisch vanuit GitHub Actions. Een lokale bronbuild zonder geconfigureerde repository toont een niet-blokkerende configuratiemelding.
 
 ### Draft releaseflow
 
-`.github/workflows/release.yml` start alleen op `v*`-tags waarvan de versie exact overeenkomt met `package.json` en waarvan de commit op `main`, `master` of `stable` staat. Na tests worden macOS arm64 en Windows x64 parallel gebouwd. De workflow maakt een Draft Release met gegenereerde notes, checksums en artifacts; publiceren blijft handmatig. Zie `RELEASE.md`.
+`.github/workflows/release.yml` start alleen op `v*`-tags waarvan de versie exact overeenkomt met `package.json` en waarvan de commit op `main`, `master` of `stable` staat. Na `npm ci`, tests, checks, dependency-audit en SBOM worden macOS arm64 en Windows x64 parallel gebouwd en als echte packaged app gestart voor een smoke-test. De workflow maakt pas daarna een Draft Release met gegenereerde notes, checksums, auditrapport, CycloneDX-SBOM en artifacts; publiceren blijft handmatig. Zie `RELEASE.md`.
 
 ### Coördinaten en Retina/DPI
 
@@ -144,7 +173,7 @@ Bij een clipboardfout wordt geen van deze vensteracties uitgevoerd.
 - Automatisch opslaan van nieuwe captures met unieke bestandsnamen en zonder stil overschrijven
 - Ieder screenshot in een nieuw, onafhankelijk annotatievenster
 - Betrouwbare PNG-kopie naar het native systeemklembord
-- Geen netwerkverzoeken vanuit de app
+- Geen account, backend, tracking, uploads of cloudopslag; alleen de configureerbare updatecontrole en een expliciet gestarte updatedownload benaderen GitHub Releases
 
 ## Cursorvrije window capture
 

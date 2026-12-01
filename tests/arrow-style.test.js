@@ -44,7 +44,7 @@ test('pijlstijl blijft behouden in copy-paste, scene/undo en projectexport',()=>
   assert.match(engine,/scene\(\)/);
 });
 
-test('0.7.8 bevat nadrukkelijk geen magnetische ankers, snap-connectors, Bézier-controlpoints of grab points',()=>{
+test('de huidige editor activeert nog geen magnetische ankers, snap-connectors, Bézier-controlpoints of grab points',()=>{
   const source=[engine,renderer].join('\n');
   assert.doesNotMatch(source,/smartConnector|anchorId|snapToConnector|controlPoints|grabPoints/);
 });

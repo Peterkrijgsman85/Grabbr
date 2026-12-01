@@ -1,8 +1,9 @@
 (function (root, factory) {
-  const api = factory();
+  const types = typeof module === 'object' && module.exports ? require('./annotation-types.js') : root.GrabbrAnnotationTypes;
+  const api = factory(types);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.GrabbrModel = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (Types) {
   'use strict';
 
   function normalizeRect(a, b) {
@@ -15,7 +16,7 @@
 
   function annotationBounds(item) {
     if (!item) return { x: 0, y: 0, width: 0, height: 0 };
-    if (item.type === 'pen') {
+    if (Types.coordinateKind(item) === 'points') {
       const xs = item.points.map(p => p.x), ys = item.points.map(p => p.y);
       return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
     }
@@ -31,7 +32,7 @@
   }
 
   function hitTest(item, point, padding = 8) {
-    if (item?.type === 'arrow' || item?.type === 'line') {
+    if (Types.hitMode(item) === 'segment') {
       const vx = item.x2 - item.x1, vy = item.y2 - item.y1;
       const lengthSquared = vx * vx + vy * vy;
       const t = lengthSquared ? Math.max(0, Math.min(1, ((point.x - item.x1) * vx + (point.y - item.y1) * vy) / lengthSquared)) : 0;
@@ -52,15 +53,13 @@
   }
 
   function resizeHandles(item) {
-    if (!item || !['arrow', 'line', 'rect', 'ellipse', 'blur', 'pixelate', 'text', 'step'].includes(item.type)) return [];
-    if (item.type === 'arrow' || item.type === 'line') {
-      return [
-        { id: 'start', x: item.x1, y: item.y1, cursor: 'move' },
-        { id: 'end', x: item.x2, y: item.y2, cursor: 'move' }
-      ];
+    const mode = Types.resizeMode(item);
+    if (mode === 'none') return [];
+    if (mode === 'endpoints') {
+      return Types.endpointDescriptors(item).map(endpoint => ({ id:endpoint.id, x:endpoint.x, y:endpoint.y, cursor:'move' }));
     }
     const b = annotationBounds(item);
-    if (item.type === 'step' || item.type === 'text') {
+    if (mode === 'corners') {
       return [
         { id: 'nw', x: b.x, y: b.y, cursor: 'nwse-resize' },
         { id: 'ne', x: b.x + b.width, y: b.y, cursor: 'nesw-resize' },
@@ -86,9 +85,9 @@
 
   function resizeAnnotation(item, handleId, point, minimum = 8) {
     const resized = deepClone(item);
-    if (resized.type === 'arrow' || resized.type === 'line') {
-      if (handleId === 'start') { resized.x1 = point.x; resized.y1 = point.y; }
-      if (handleId === 'end') { resized.x2 = point.x; resized.y2 = point.y; }
+    if (Types.resizeMode(resized) === 'endpoints') {
+      const endpoint=Types.endpointDescriptors(resized).find(value=>value.id===handleId);
+      if(endpoint){resized[endpoint.xKey]=point.x;resized[endpoint.yKey]=point.y;}
       return resized;
     }
     if (resized.type === 'step') {
@@ -127,37 +126,31 @@
 
   function translateAnnotation(item, dx, dy) {
     const moved = JSON.parse(JSON.stringify(item));
-    if (moved.type === 'pen') moved.points = moved.points.map(p => ({ x: p.x + dx, y: p.y + dy }));
-    else if (moved.type === 'text' || moved.type === 'step') { moved.x += dx; moved.y += dy; }
+    if (Types.coordinateKind(moved) === 'points') moved.points = moved.points.map(p => ({ x: p.x + dx, y: p.y + dy }));
+    else if (Types.coordinateKind(moved) === 'point') { moved.x += dx; moved.y += dy; }
     else { moved.x1 += dx; moved.y1 += dy; moved.x2 += dx; moved.y2 += dy; }
     return moved;
   }
 
   function supportsStrokeWidth(item) {
-    return Boolean(item && ['arrow', 'line', 'rect', 'ellipse', 'pen'].includes(item.type));
+    return Types.supportsProperty(item, 'strokeWidth');
   }
 
   function supportsFontSize(item) {
-    return item?.type === 'text';
+    return Types.supportsProperty(item, 'fontSize');
   }
 
   function supportsColor(item) {
-    return Boolean(item && ['arrow','line','rect','ellipse','pen','text','step'].includes(item.type));
+    return Types.supportsProperty(item, 'color');
   }
 
   function supportsAnnotationShadow(item) {
-    return Boolean(item && ['arrow','line','rect','ellipse','text','step'].includes(item.type));
+    return Types.supportsProperty(item, 'annotationShadow');
   }
 
-  function supportsArrowHead(item) { return item?.type === 'arrow'; }
+  function supportsArrowHead(item) { return Types.supportsProperty(item, 'arrowStyle'); }
 
-  const PROPERTY_TYPES=Object.freeze({
-    color:new Set(['arrow','line','rect','ellipse','pen','text','step']),
-    strokeWidth:new Set(['arrow','line','rect','ellipse','pen']),
-    fontSize:new Set(['text']),stepSize:new Set(['step']),blurRadius:new Set(['blur']),pixelBlockSize:new Set(['pixelate']),
-    arrowStyle:new Set(['arrow']),annotationShadow:new Set(['arrow','line','rect','ellipse','text','step'])
-  });
-  function propertyProfile(value){const type=typeof value==='string'?value:value?.type;const profile={};for(const[key,types]of Object.entries(PROPERTY_TYPES))profile[key]=types.has(type);return profile;}
+  function propertyProfile(value){const profile={};for(const property of Types.PROPERTY_NAMES)profile[property]=Types.supportsProperty(value,property);return profile;}
 
   function duplicateAnnotation(item, dx = 16, dy = 16, id = null) {
     if (!item) return null;

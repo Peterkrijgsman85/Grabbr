@@ -1,5 +1,9 @@
 'use strict';
 
+function isUsableWindow(window) {
+  return Boolean(window) && !(typeof window.isDestroyed === 'function' && window.isDestroyed());
+}
+
 class WindowRegistry {
   constructor() { this.windows = new Map(); }
   add(window) {
@@ -19,4 +23,16 @@ class WindowRegistry {
   values() { return [...this.windows.values()]; }
 }
 
-module.exports = { WindowRegistry };
+function selectReusableWindow({ registry, requester = null, lastActive = null, focused = null, mainWindow = null } = {}) {
+  if (!registry || typeof registry.has !== 'function' || typeof registry.values !== 'function') {
+    throw new TypeError('Een geldig vensterregister is vereist.');
+  }
+  for (const candidate of [requester, lastActive, focused]) {
+    if (isUsableWindow(candidate) && registry.has(candidate)) return candidate;
+  }
+  const registered = registry.values().find(isUsableWindow);
+  if (registered) return registered;
+  return isUsableWindow(mainWindow) ? mainWindow : null;
+}
+
+module.exports = { WindowRegistry, isUsableWindow, selectReusableWindow };

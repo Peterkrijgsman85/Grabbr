@@ -30,7 +30,8 @@ test('gebiedscapture gebruikt de configureerbare open/reuse-flow', () => {
 test('annotatievensters worden in een registry bijgehouden en individueel verwijderd', () => {
   assert.match(main, /const annotationWindows = new WindowRegistry\(\)/);
   assert.match(main, /annotationWindows\.add\(win\)/);
-  assert.match(main, /annotationWindows\.remove\(win\)/);
+  assert.match(main, /const windowId = win\.id/);
+  assert.match(main, /annotationWindows\.remove\(windowId\)/);
 });
 
 test('alleen het aanroepende annotatievenster mag zichzelf sluiten', () => {

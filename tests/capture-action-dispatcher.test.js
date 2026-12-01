@@ -22,3 +22,12 @@ test('cold-start bewaart de laatst gekozen captureactie tot de renderer gereed i
   target.setLoaded();
   assert.deepEqual(target.calls,[['show'],['focus'],['send','capture:open','window']]);
 });
+
+test('cleanup raakt webContents van een al vernietigd BrowserWindow niet meer aan',()=>{
+  const dispatcher=new CaptureActionDispatcher(),target=fakeWindow({loading:true});
+  assert.equal(dispatcher.dispatch(target.win,'screen'),true);
+  Object.defineProperty(target.win,'webContents',{get(){throw new TypeError('Object has been destroyed');}});
+  assert.doesNotThrow(()=>dispatcher.clear(target.win));
+  assert.equal(dispatcher.pending.size,0);
+  assert.equal(dispatcher.waiting.size,0);
+});

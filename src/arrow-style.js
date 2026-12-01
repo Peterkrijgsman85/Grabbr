@@ -1,8 +1,11 @@
 (function (root, factory) {
-  const api = factory();
+  const pathGeometry = typeof module === 'object' && module.exports
+    ? require('./path-geometry.js')
+    : root.GrabbrPathGeometry;
+  const api = factory(pathGeometry);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.GrabbrArrowStyle = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (pathGeometry) {
   'use strict';
 
   const MODERN = 'modern';
@@ -13,15 +16,11 @@
     return legacyArrowHead === 'sharp' ? CLASSIC : MODERN;
   }
 
-  function pointAlong(x1, y1, x2, y2, t) {
-    return { x: x1 + (x2 - x1) * t, y: y1 + (y2 - y1) * t };
-  }
-
   function arrowGeometry(x1, y1, x2, y2, width) {
-    const angle = Math.atan2(y2 - y1, x2 - x1);
-    const length = Math.hypot(x2 - x1, y2 - y1);
+    const path = pathGeometry.linearPath(x1, y1, x2, y2);
+    const { angle, length } = pathGeometry.vector(path);
     const safeWidth = Math.max(1, Number(width) || 1);
-    return { angle, length, width: safeWidth, x1, y1, x2, y2 };
+    return { angle, length, width: safeWidth, x1:path.start.x, y1:path.start.y, x2:path.end.x, y2:path.end.y, path };
   }
 
   function classicGeometry(x1, y1, x2, y2, width) {
@@ -47,7 +46,7 @@
       const toT = shaftEndT * (index + 1) / segmentCount;
       const middle = ((index + .5) / segmentCount) * 2 - 1;
       const widthFactor = .76 + .34 * Math.pow(Math.abs(middle), 1.55);
-      segments.push({ from: pointAlong(x1, y1, x2, y2, fromT), to: pointAlong(x1, y1, x2, y2, toT), width: geometry.width * widthFactor });
+      segments.push({ from: pathGeometry.pointAt(geometry.path, fromT), to: pathGeometry.pointAt(geometry.path, toT), width: geometry.width * widthFactor });
     }
     const spread = Math.PI * .29;
     return {

@@ -1,35 +1,57 @@
-# Grabbr releaseflow
+# Grabbr 0.7.10 releaseflow
 
-## Bestanden naar `develop`
+## Handmatige GitHub-upload
 
-Upload/commit de volledige inhoud van deze sourceversie, in het bijzonder:
+Gebruik eerst `GITHUB-UPLOAD-MANIFEST-0.7.10.md`. Upload/commit alle paden onder **Toevoegen** en **Vervangen**, verwijder expliciet ieder pad onder **Verwijderen**, en upload geen gegenereerde mappen. Een handmatig uitgepakte ZIP verwijdert oude repositorybestanden niet.
 
-- `.github/workflows/release.yml`
-- `package.json` en `package-lock.json`
-- `main.js`, `preload.js`, `src/`, `assets/` en `tests/`
-- bijgewerkte `README.md`, `ARCHITECTURE.md`, `BUILDING.md` en dit bestand
+Stel geen GitHub-token in de app in. De releaseworkflow injecteert `${{ github.repository }}` alleen tijdens de native builds als updatebron.
 
-Stel geen GitHub-token in de app in. De releaseworkflow injecteert tijdens de macOS- en Windows-build automatisch `${{ github.repository }}` in `package.json` als updatebron.
+## Harde brongates
 
-## Van develop naar een draft release
+Voer op een ondersteund platform vanuit een schone bronmap uit:
+
+```bash
+npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+rm -rf node_modules
+npm ci --ignore-scripts --no-audit --no-fund
+npm test
+npm run check
+npm run security:release
+```
+
+De commit mag pas door wanneer de lockfile de volledige dependencyboom bevat, de audit 0 high/critical rapporteert en de CycloneDX-SBOM geldig is. Gebruik op Windows de equivalente opdrachten uit `LOCAL-VALIDATION.txt`.
+
+## Van develop naar Draft Release
 
 1. Commit en push naar `develop`.
-2. Laat review/tests lopen en merge de bevestigde commit naar de stabiele branch `main`, `master` of `stable`.
-3. Controleer dat `package.json` exact de releaseversie bevat, bijvoorbeeld `0.7.8`.
-4. Maak de overeenkomstige tag op die stabiele commit en push hem:
+2. Laat CI volledig slagen en merge exact die beoordeelde commit naar `main`, `master` of `stable`.
+3. Controleer dat `package.json` en de root van `package-lock.json` exact `0.7.10` bevatten.
+4. Maak de tag alleen op die stabiele commit:
 
    ```bash
    git checkout main
-   git pull
-   git tag v0.7.8
-   git push origin v0.7.8
+   git pull --ff-only
+   git tag v0.7.10
+   git push origin v0.7.10
    ```
 
-5. De workflow test eerst en bouwt daarna parallel macOS arm64 en Windows x64.
-6. Na succesvolle builds verschijnt op GitHub een **Draft Release** met gegenereerde notes, ZIP, DMG, Setup.exe, Portable.exe en SHA-256-bestand.
-7. Download en praktijktest alle relevante artifacts.
-8. Publiceer de draft uitsluitend handmatig via GitHub wanneer de praktijktest is goedgekeurd.
+5. De workflow herhaalt `npm ci`, tests, checks, audit en SBOM.
+6. macOS arm64 en Windows x64 bouwen daarna de unpacked app plus distributieformats. Iedere unpacked app moet vóór artifactupload zijn packaged smoke-receipt doorstaan.
+7. Alleen als alle jobs slagen verschijnt een **Draft Release** met:
+   - `Grabbr-0.7.10-macOS-arm64.zip`
+   - `Grabbr-0.7.10-macOS-arm64.dmg`
+   - `Grabbr-0.7.10-Windows-x64-Setup.exe`
+   - `Grabbr-0.7.10-Windows-x64-Portable.exe`
+   - `Grabbr-0.7.10-npm-audit.json`
+   - `Grabbr-0.7.10-CycloneDX.json`
+   - `Grabbr-0.7.10-SHA256SUMS.txt`
+8. Download alle artifacts en rond `NATIVE-RELEASE-CHECKLIST.md` af. Test met name:
+   - vensterhergebruik bij eerste carousel-open na cold start;
+   - directe updatedownload zonder locatievraag naar Downloads;
+   - voortgang, vrije volgnaam en SHA-256-success/mismatch;
+   - OS-login, capture, OCR, clipboard, projects, multiwindow en navigatie-/popupblokkering.
+9. Publiceer de Draft Release uitsluitend handmatig nadat alle harde en native gates met bewijs zijn afgevinkt.
 
-De workflow weigert tags die niet overeenkomen met `package.json`, commits die niet op de stabiele branch staan, ontbrekende artifacts en een macOS-app die de strikte codesigncontrole niet doorstaat.
+## Ondertekening
 
-De huidige native macOS-releasejob gebruikt GitHub runner `macos-15`. Tests controleren het ondersteunde macOS-runnerpatroon en de daadwerkelijke arm64-garanties in plaats van een historisch runnerlabel zoals `macos-14-xlarge` hard te coderen.
+De huidige workflow ad-hoc signeert macOS en levert Windows unsigned. Claim geen Developer ID/notarization of Authenticode zolang de checklist daar geen echt bewijs voor bevat. Deze beperking staat los van functionele smoke-tests.

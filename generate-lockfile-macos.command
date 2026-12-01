@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Grabbr 0.7.8 development-source: generate and validate the full npm lockfile.
+# Grabbr 0.7.10 development-source: generate and validate the full npm lockfile.
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR" || {
   echo "FAILED: de Grabbr-bronmap kon niet worden geopend."
@@ -40,7 +40,7 @@ run_step() {
   fi
 }
 
-echo "Grabbr 0.7.8 — volledige lokale lockfile-validatie"
+echo "Grabbr 0.7.10 — volledige lokale lockfile-validatie"
 echo "Bronmap: $SCRIPT_DIR"
 
 if ! command -v node >/dev/null 2>&1; then
@@ -72,4 +72,5 @@ fi
 run_step "Schone installatie uit package-lock.json" npm ci --ignore-scripts --no-audit --no-fund
 run_step "Volledige testsuite" npm test
 run_step "Statische JavaScript-controles" npm run check
+run_step "Dependency-audit en CycloneDX-SBOM" npm run security:release
 finish 0
