@@ -11,7 +11,7 @@ test('annotatietypen centraliseren toolgedrag, geometrie en property-capabilitie
   assert.equal(Types.resizeMode('rect'),'box');
   assert.equal(Types.supportsProperty('arrow','arrowStyle'),true);
   assert.equal(Types.supportsProperty('line','arrowStyle'),false);
-  assert.deepEqual(Model.propertyProfile('blur'),{color:false,strokeWidth:false,fontSize:false,stepSize:false,blurRadius:true,pixelBlockSize:false,arrowStyle:false,annotationShadow:false});
+  assert.deepEqual(Model.propertyProfile('blur'),{color:false,strokeWidth:false,fontSize:false,stepSize:false,blurRadius:true,pixelBlockSize:false,arrowStyle:false,connectionStyle:false,annotationShadow:false});
 });
 
 test('lijnachtige annotaties bieden stabiele endpointbeschrijvingen voor latere verbindingen',()=>{

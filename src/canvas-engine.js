@@ -6,10 +6,15 @@
   const S = window.GrabbrCoordinateSpace;
   const I = window.GrabbrAnnotationIds;
   const A = window.GrabbrArrowStyle;
+  const P = window.GrabbrPathGeometry || (typeof require === 'function' ? require('./path-geometry.js') : null);
+  const G = window.GrabbrConnectorGeometry || (typeof require === 'function' ? require('./connector-geometry.js') : null);
+  const C = window.GrabbrConnectionModel || (typeof require === 'function' ? require('./connection-model.js') : null);
   const T = window.GrabbrAnnotationTypes || (typeof require === 'function' ? require('./annotation-types.js') : null);
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
   const DRAG_DRAW_TOOLS = new Set(T.dragCompletionTypes());
   const OBSCURE_TOOLS = new Set(['blur','pixelate']);
+  const LOWER_LAYER_TYPES = new Set(['blur','pixelate','redact']);
+  const UPPER_LAYER_TYPES = new Set(['text','step']);
   const MIN_DRAG_DISTANCE = 4;
 
   class CanvasEngine {
@@ -29,7 +34,9 @@
       this.annotationIds = new Set();
       this.selectedIndex = -1;
       this.tool = 'select';
-      this.style = { color: '#765cff', width: 7, fontSize: 28, stepSize: 44, blurRadius: O.normalizeObscureIntensity('blur'), pixelBlockSize: O.normalizeObscureIntensity('pixelate'), annotationShadow: false, arrowStyle: 'modern' };
+      this.style = { color: '#765cff', width: 7, fontSize: 28, stepSize: 44, blurRadius: O.normalizeObscureIntensity('blur'), pixelBlockSize: O.normalizeObscureIntensity('pixelate'), annotationShadow: false, arrowStyle: 'modern', connectionStyle: 'auto' };
+      this.snappingEnabled = true;
+      this.snapPreview = null;
       this.shadow = { enabled: true };
       this.margin = 0;
       this.draft = null;
@@ -40,6 +47,7 @@
       this.drawingStart = null;
       this.lastInteractionPoint = null;
       this.suppressCompatClickUntil = 0;
+      this.interactionSequence = 0;
       this.stepCounter = 1;
       this.bindEvents();
     }
@@ -51,6 +59,7 @@
       this.canvas.addEventListener('pointercancel', e => this.pointerCancel(e));
       this.canvas.addEventListener('lostpointercapture', e => this.lostPointerCapture(e));
       this.canvas.addEventListener('click', e => this.consumeCompatibilityClick(e), true);
+      this.canvas.addEventListener('dblclick', e => this.doubleClick(e));
       window.addEventListener('pointerup', e => this.pointerUp(e), true);
       window.addEventListener('pointercancel', e => this.pointerCancel(e), true);
       window.addEventListener('mouseup', e => this.mouseUpFallback(e), true);
@@ -124,6 +133,7 @@
       this.tool = tool;
       if(changed&&this.selectedIndex>=0){this.selectedIndex=-1;this.notifySelection();}
       this.draft = null;
+      this.snapPreview = null;
       if (tool !== 'crop') this.cropRect = null;
       this.canvas.style.cursor = tool === 'select' ? 'default' : tool === 'text' ? 'text' : 'crosshair';
       this.callbacks.onDiagnostic?.('tool-activation',{tool,behavior:CanvasEngine.toolBehavior(tool),ready:this.isReady()});
@@ -141,6 +151,8 @@
       this.style.pixelBlockSize=O.normalizeObscureIntensity('pixelate',next.pixelBlockSize??this.style.pixelBlockSize);
       if (typeof next.annotationShadow==='boolean') this.style.annotationShadow=next.annotationShadow===true;
       this.style.arrowStyle=A.normalizeArrowStyle(next.arrowStyle,next.arrowHead);
+      this.style.connectionStyle=G.normalizeConnectionStyle(next.connectionStyle,'auto');
+      if (typeof next.snapping==='boolean') this.snappingEnabled=next.snapping;
     }
     setShadowEnabled(enabled, commit = true) {
       if (this.shadow.enabled === Boolean(enabled)) return false;
@@ -181,10 +193,22 @@
       if (Number.isFinite(Number(next.pixelBlockSize)) && item.type==='pixelate') { const value=O.normalizeObscureIntensity('pixelate',next.pixelBlockSize);if(item.pixelBlockSize!==value){item.pixelBlockSize=value;changed=true;} }
       if (typeof next.annotationShadow==='boolean' && M.supportsAnnotationShadow(item)) { const enabled=next.annotationShadow===true;if(item.annotationShadow!==enabled){item.annotationShadow=enabled;changed=true;} }
       if ((next.arrowStyle==='modern'||next.arrowStyle==='classic') && M.supportsArrowHead(item) && A.normalizeArrowStyle(item.arrowStyle,item.arrowHead)!==next.arrowStyle) { item.arrowStyle=next.arrowStyle; delete item.arrowHead; changed=true; }
+      if (G.CONNECTION_STYLES.includes(next.connectionStyle) && M.supportsConnectionStyle(item) && G.normalizeConnectionStyle(item.connectionStyle)!==next.connectionStyle) {
+        this.annotations[this.selectedIndex]=G.setConnectionStyle(item,next.connectionStyle);changed=true;
+      }
       if (!changed) return false;
       this.render(); this.notifySelection();
       if (commit) this.callbacks.onCommit?.();
       return true;
+    }
+
+    resetSelectedAutomaticCurve(commit=true) {
+      const item=this.getSelectedAnnotation();
+      if(!G.isConnector(item))return false;
+      const reset=G.resetAutomatic(item);
+      if(JSON.stringify(reset)===JSON.stringify(item))return false;
+      this.annotations[this.selectedIndex]=reset;
+      this.render();this.notifySelection();if(commit)this.callbacks.onCommit?.();return true;
     }
 
     updateSelectedText(text) {
@@ -193,6 +217,7 @@
       if(item?.type!=='text'||!value||item.text===value)return false;
       item.text=value;item.width=0;this.render();this.notifySelection();this.callbacks.onCommit?.();return true;
     }
+    updateTextById(id,text){const index=this.annotations.findIndex(item=>item.id===id&&item.type==='text'),value=String(text||'').trim();if(index<0||!value||this.annotations[index].text===value)return false;this.annotations[index].text=value;this.annotations[index].width=0;this.selectedIndex=index;this.render();this.notifySelection();this.callbacks.onCommit?.();return true;}
 
     copySelectedAnnotation() {
       const item = this.getSelectedAnnotation();
@@ -201,15 +226,18 @@
 
     pasteAnnotation(item, offset = 16) {
       if (!item) return false;
-      const duplicate = M.duplicateAnnotation(item, offset, offset, this.newAnnotationId());
+      let duplicate = M.duplicateAnnotation(item, offset, offset, this.newAnnotationId());
+      if(C.isConnector(duplicate))duplicate=C.detachAllFromAnnotation(duplicate);
       this.annotations.push(duplicate);
       this.annotationIds.add(duplicate.id);
       this.selectedIndex = this.annotations.length - 1;
+      this.reconcileConnections(duplicate.id);
       this.render(); this.notifySelection(); this.callbacks.onCommit?.();
       return true;
     }
 
     scene() {
+      this.reconcileConnections(this.getSelectedAnnotation()?.id || null);
       return { coordinateVersion:2,coordinateSpace:M.deepClone(this.space),baseDataUrl: this.baseDataUrl, originalDataUrl:this.originalDataUrl, documentDimensions:{width:this.space.logicalWidth,height:this.space.logicalHeight}, annotations: M.deepClone(this.annotations), shadow: { enabled: this.shadow.enabled }, stepCounter: this.stepCounter };
     }
 
@@ -224,7 +252,8 @@
       if (scene.originalDataUrl) this.originalDataUrl=scene.originalDataUrl;
       if (scene.coordinateSpace) this.space=M.deepClone(scene.coordinateSpace);
       const normalized=I.normalizeAnnotations(scene.annotations||[],{seed:this.sceneIdSeed(scene),repairDuplicates:true});
-      const nextAnnotations=normalized.annotations.map(item=>{const migrated={...item};if(M.supportsAnnotationShadow(migrated))migrated.annotationShadow=migrated.annotationShadow===true;else delete migrated.annotationShadow;if(migrated.type==='arrow'){migrated.arrowStyle=A.normalizeArrowStyle(migrated.arrowStyle,migrated.arrowHead);delete migrated.arrowHead;}if(migrated.type==='blur')migrated.blurRadius=O.normalizeObscureIntensity('blur',migrated.blurRadius);if(migrated.type==='pixelate')migrated.pixelBlockSize=O.normalizeObscureIntensity('pixelate',migrated.pixelBlockSize);return migrated;}),nextIds=normalized.ids;
+      const migratedAnnotations=normalized.annotations.map(item=>{const migrated={...item};if(M.supportsAnnotationShadow(migrated))migrated.annotationShadow=migrated.annotationShadow===true;else delete migrated.annotationShadow;if(migrated.type==='arrow'){migrated.arrowStyle=A.normalizeArrowStyle(migrated.arrowStyle,migrated.arrowHead);delete migrated.arrowHead;}if(migrated.type==='blur')migrated.blurRadius=O.normalizeObscureIntensity('blur',migrated.blurRadius);if(migrated.type==='pixelate')migrated.pixelBlockSize=O.normalizeObscureIntensity('pixelate',migrated.pixelBlockSize);return migrated;});
+      const connectionMigration=C.normalizeAnnotations(migratedAnnotations),nextAnnotations=connectionMigration.annotations,nextIds=normalized.ids;
       if(scene.baseDataUrl)this.baseDataUrl=scene.baseDataUrl;this.image=nextImage;this.sourceImage=nextImage;this.imageReady=Boolean(nextImage);
       this.annotations = nextAnnotations;
       this.annotationIds = nextIds;
@@ -234,6 +263,7 @@
       this.draft=null;this.drag=null;this.cropRect=null;this.resetInteractionState();
       this.render();
       this.notifySelection();
+      this.lastConnectionMigration=connectionMigration.report;
       return normalized.report;
     }
 
@@ -265,10 +295,11 @@
       }
       ctx.drawImage(this.image,0,0,this.space.logicalWidth,this.space.logicalHeight);
       ctx.shadowColor = 'transparent';
-      for (const item of this.annotations) this.drawAnnotation(item, ctx);
+      for (const item of this.orderedAnnotations()) this.drawAnnotation(item, ctx);
       if (this.draft) this.drawAnnotation(this.draft, ctx);
       if (!forExport) {
         if (this.selectedIndex >= 0 && this.annotations[this.selectedIndex]) this.drawSelection(this.annotations[this.selectedIndex], ctx);
+        if (this.snapPreview) this.drawSnapAnchors(this.snapPreview, ctx);
         if (this.cropRect) this.drawCropOverlay(this.cropRect, ctx);
       }
       ctx.restore();
@@ -287,14 +318,43 @@
       const rect = this.canvas.getBoundingClientRect();
       return rect.width > 0 ? (this.space.logicalWidth+this.margin*2) / rect.width : 1;
     }
+    annotationLayer(item){return LOWER_LAYER_TYPES.has(item?.type)?0:UPPER_LAYER_TYPES.has(item?.type)?2:1;}
+    orderedAnnotations(){return this.annotations.map((item,index)=>({item,index,layer:this.annotationLayer(item)})).sort((a,b)=>a.layer-b.layer||a.index-b.index).map(entry=>entry.item);}
+    topHit(point,padding=10,predicate=null){return this.annotations.map((item,index)=>({item,index,layer:this.annotationLayer(item)})).filter(entry=>(!predicate||predicate(entry.item))&&M.hitTest(entry.item,point,padding)).sort((a,b)=>b.layer-a.layer||b.index-a.index)[0]||null;}
     handleHitRadius(){return clamp(10*this.visualScale(),8,28);}
 
     baseItem(type, p) {
-      return { id: this.newAnnotationId(), type, x1: p.x, y1: p.y, x2: p.x, y2: p.y, color: this.style.color, width: this.style.width, fontSize: this.style.fontSize, annotationShadow: M.supportsAnnotationShadow({type}) && this.style.annotationShadow===true, ...(type==='arrow'?{arrowStyle:A.normalizeArrowStyle(this.style.arrowStyle)}: {}),...(type==='blur'?{blurRadius:O.normalizeObscureIntensity('blur',this.style.blurRadius)}:{}),...(type==='pixelate'?{pixelBlockSize:O.normalizeObscureIntensity('pixelate',this.style.pixelBlockSize)}:{}) };
+      return { id: this.newAnnotationId(), type, x1: p.x, y1: p.y, x2: p.x, y2: p.y, color: this.style.color, width: this.style.width, fontSize: this.style.fontSize, annotationShadow: M.supportsAnnotationShadow({type}) && this.style.annotationShadow===true, ...(type==='arrow'?{arrowStyle:A.normalizeArrowStyle(this.style.arrowStyle)}: {}),...(C.isConnector(type)?{connections:{start:null,end:null},connectionStyle:G.normalizeConnectionStyle(this.style.connectionStyle,'auto')}:{}),...(type==='blur'?{blurRadius:O.normalizeObscureIntensity('blur',this.style.blurRadius)}:{}),...(type==='pixelate'?{pixelBlockSize:O.normalizeObscureIntensity('pixelate',this.style.pixelBlockSize)}:{}) };
     }
     newAnnotationId(){return I.createUniqueId(this.annotationIds);}
     sceneIdSeed(scene={}){return `${this.name}|${scene.coordinateSpace?.logicalWidth||this.space?.logicalWidth||0}x${scene.coordinateSpace?.logicalHeight||this.space?.logicalHeight||0}`;}
     nextStepNumber(annotations=this.annotations,savedCounter=null){const highest=(annotations||[]).filter(item=>item?.type==='step'&&Number.isInteger(item.number)&&item.number>0).reduce((max,item)=>Math.max(max,item.number),0);const saved=Number.isInteger(savedCounter)&&savedCounter>0?savedCounter:1;return Math.max(highest+1,saved);}
+    reconcileConnections(selectedId=this.getSelectedAnnotation()?.id||null){const normalized=C.normalizeAnnotations(this.annotations);this.annotations=normalized.annotations;this.selectedIndex=selectedId?this.annotations.findIndex(item=>item.id===selectedId):-1;return normalized.report;}
+    anchorPointsFor(annotationId){return C.anchorPoints(this.annotations.find(item=>item.id===annotationId));}
+    connectionFor(connectorId,endpoint){return C.connectionAt(this.annotations.find(item=>item.id===connectorId),endpoint);}
+    connectEndpoint(connectorId,endpoint,targetId,anchor,commit=true){const result=C.connectEndpoint(this.annotations,connectorId,endpoint,targetId,anchor);if(!result.changed)return false;this.annotations=result.annotations;this.selectedIndex=this.annotations.findIndex(item=>item.id===connectorId);this.render();this.notifySelection();if(commit)this.callbacks.onCommit?.();return true;}
+    disconnectEndpoint(connectorId,endpoint,commit=true){const result=C.disconnectEndpoint(this.annotations,connectorId,endpoint);if(!result.changed)return false;this.annotations=result.annotations;this.selectedIndex=this.annotations.findIndex(item=>item.id===connectorId);this.render();this.notifySelection();if(commit)this.callbacks.onCommit?.();return true;}
+    reconnectEndpoint(connectorId,endpoint,targetId,anchor,commit=true){return this.connectEndpoint(connectorId,endpoint,targetId,anchor,commit);}
+    snappingAllowed(event){return this.snappingEnabled&&event?.altKey!==true;}
+    snapCandidateFor(point,event,excludeId=null){return this.snappingAllowed(event)?C.snapCandidate(this.annotations,point,{distance:C.SNAP_DISTANCE,excludeId}):null;}
+    applyEndpointSnap(item,endpoint,point,event){
+      const candidate=this.snapCandidateFor(point,event,item.id);
+      this.snapPreview=candidate;
+      return C.mutateEndpoint(item,endpoint,{point:candidate?{x:candidate.x,y:candidate.y}:point,connection:candidate});
+    }
+    selectionHandles(item){return [...M.resizeHandles(item),...(G.isConnector(item)?G.grabPoints(item):[])];}
+    hitSelectionHandle(item,point,radius=this.handleHitRadius()){return this.selectionHandles(item).find(handle=>Math.hypot(point.x-handle.x,point.y-handle.y)<=radius)||null;}
+    interactionIndex(drag=this.drag){return drag?.annotationId?this.annotations.findIndex(item=>item.id===drag.annotationId):this.selectedIndex;}
+    prepareForPointerDown(event){
+      if(this.drag){
+        const stalePointerId=this.activePointerId??this.drag.pointerId;
+        this.finishInteraction({pointerId:stalePointerId},{useLastPoint:true});
+      }
+      this.draft=null;this.snapPreview=null;this.activeHandle=null;this.drawingStart=null;this.lastInteractionPoint=null;this.activePointerId=null;
+      const selectedId=this.getSelectedAnnotation()?.id||null;
+      if(this.tool==='select')this.reconcileConnections(selectedId);
+      this.callbacks.onDiagnostic?.('interaction-handoff-idle',{pointerId:event?.pointerId,selectedId});
+    }
 
     pointerDown(event) {
       if(!this.isReady()||!this.interactionEnabled){
@@ -304,34 +364,39 @@
         return;
       }
       if (event.button !== 0) return;
-      if (this.activePointerId !== null) return;
+      this.prepareForPointerDown(event);
       const point = this.boundedPoint(this.docPoint(event));
+      const interactionId=++this.interactionSequence;
       this.activePointerId=event.pointerId;
       this.drawingStart=point;
       this.lastInteractionPoint=point;
       this.callbacks.onDiagnostic?.('pointer-start',{tool:this.tool,pointerId:event.pointerId,behavior:CanvasEngine.toolBehavior(this.tool)});
+      if(this.tool==='text'){
+        const existing=this.topHit(point,8,item=>item.type==='text');
+        if(existing){this.selectedIndex=existing.index;this.notifySelection();this.resetInteractionState();this.callbacks.onTextEditRequest?.(M.deepClone(existing.item));this.render();return;}
+      }
       const selected = this.annotations[this.selectedIndex];
-      const selectedHandle = selected ? M.hitResizeHandle(selected, point, this.handleHitRadius()) : null;
+      const selectedHandle = selected ? this.hitSelectionHandle(selected, point, this.handleHitRadius()) : null;
       if (selectedHandle && (this.tool==='select'||!OBSCURE_TOOLS.has(this.tool))) {
         try { this.canvas.setPointerCapture(event.pointerId); } catch { /* window-level release fallback remains active */ }
         this.activeHandle=selectedHandle.id;
-        this.drag={action:'resize',handle:selectedHandle.id,start:point,original:M.deepClone(selected),pointerId:event.pointerId};
+        this.drag={action:'resize',handle:selectedHandle.id,start:point,original:M.deepClone(selected),annotationId:selected.id,interactionId,pointerId:event.pointerId,...(C.isConnector(selected)&&C.validEndpoint(selectedHandle.id)?{endpoint:selectedHandle.id,oppositeSnapshot:C.endpointSnapshot(selected,C.OPPOSITE_ENDPOINT[selectedHandle.id])}:{})};
         this.canvas.style.cursor=selectedHandle.cursor;this.render();return;
       }
       if(this.tool==='step'&&selected?.type==='step'&&M.hitTest(selected,point,this.tool==='step'?2:8)){
         try{this.canvas.setPointerCapture(event.pointerId);}catch{}
-        this.drag={action:'move',start:point,original:M.deepClone(selected),pointerId:event.pointerId};
+        this.drag={action:'move',start:point,original:M.deepClone(selected),annotationId:selected.id,interactionId,pointerId:event.pointerId};
         this.canvas.style.cursor='move';this.render();return;
       }
       if(this.tool==='step'){
         const existing=[...this.annotations].map((item,index)=>({item,index})).reverse().find(entry=>entry.item.type==='step'&&M.hitTest(entry.item,point,4));
-        if(existing){try{this.canvas.setPointerCapture(event.pointerId);}catch{}this.selectedIndex=existing.index;this.drag={action:'move',start:point,original:M.deepClone(existing.item),pointerId:event.pointerId};this.canvas.style.cursor='move';this.notifySelection();this.render();return;}
+        if(existing){try{this.canvas.setPointerCapture(event.pointerId);}catch{}this.selectedIndex=existing.index;this.drag={action:'move',start:point,original:M.deepClone(existing.item),annotationId:existing.item.id,interactionId,pointerId:event.pointerId};this.canvas.style.cursor='move';this.notifySelection();this.render();return;}
       }
       if (this.tool === 'select') {
-        const found = [...this.annotations].map((item, index) => ({ item, index })).reverse().find(v => M.hitTest(v.item, point, 10));
+        const found = this.topHit(point,10);
         if(found)try { this.canvas.setPointerCapture(event.pointerId); } catch { /* window-level release fallback remains active */ }
         this.selectedIndex = found ? found.index : -1;
-        this.drag = found ? { action: 'move', start: point, original: M.deepClone(found.item), pointerId:event.pointerId } : null;
+        this.drag = found ? { action: 'move', start: point, original: M.deepClone(found.item), annotationId:found.item.id, interactionId, pointerId:event.pointerId } : null;
         if(!found)this.resetInteractionState();
         this.notifySelection();
         this.render();
@@ -363,8 +428,11 @@
       }
       try { this.canvas.setPointerCapture(event.pointerId); } catch { /* window-level release fallback remains active */ }
       if (this.tool === 'pen') this.draft = { id: this.newAnnotationId(), type: 'pen', points: [point], color: this.style.color, width: this.style.width };
-      else this.draft = this.baseItem(this.tool, point);
-      this.drag = { start: point, pointerId:event.pointerId };
+      else {
+        this.draft = this.baseItem(this.tool, point);
+        if(C.isConnector(this.draft))this.draft=this.applyEndpointSnap(this.draft,'start',point,event);
+      }
+      this.drag = { start: point, interactionId, pointerId:event.pointerId };
       this.render();
     }
 
@@ -373,26 +441,37 @@
       const point = this.boundedPoint(this.docPoint(event));
       if (!this.drag) {
         const selected=this.annotations[this.selectedIndex];
-        const handle=selected?M.hitResizeHandle(selected,point,this.handleHitRadius()):null;
+        const handle=selected?this.hitSelectionHandle(selected,point,this.handleHitRadius()):null;
         this.canvas.style.cursor=handle?.cursor||(this.tool==='select'&&selected&&M.hitTest(selected,point,8)?'move':this.tool==='select'?'default':this.tool==='text'?'text':'crosshair');
         return;
       }
       if (event.pointerId!==undefined&&this.activePointerId!==null&&event.pointerId!==this.activePointerId) return;
       if (event.buttons===0) { this.finishInteraction(event,{useLastPoint:true}); return; }
       this.lastInteractionPoint=point;
-      if (this.selectedIndex >= 0 && this.drag.original && (this.drag.action==='resize'||this.drag.action==='move')) {
+      const activeIndex=this.interactionIndex();
+      if (activeIndex >= 0 && this.drag.original && (this.drag.action==='resize'||this.drag.action==='move')) {
         if (this.drag.action === 'resize') {
-          this.annotations[this.selectedIndex] = M.resizeAnnotation(this.drag.original, this.drag.handle, point, 10);
+          const endpointResize=C.isConnector(this.drag.original)&&C.validEndpoint(this.drag.handle);
+          let resized=G.CONTROL_IDS.includes(this.drag.handle)?G.setControlPoint(this.drag.original,this.drag.handle,point):endpointResize?this.applyEndpointSnap(this.drag.original,this.drag.handle,point,event):M.resizeAnnotation(this.drag.original, this.drag.handle, point, 10);
+          if(!endpointResize)this.snapPreview=null;
+          this.annotations[activeIndex] = resized;
+          if(this.drag.endpoint)C.assertEndpointPreserved(this.drag.original,resized,C.OPPOSITE_ENDPOINT[this.drag.endpoint]);
+          else this.reconcileConnections(this.annotations[activeIndex]?.id || null);
           this.notifySelection();
         } else {
           const dx = point.x - this.drag.start.x, dy = point.y - this.drag.start.y;
-          this.annotations[this.selectedIndex] = M.translateAnnotation(this.drag.original, dx, dy);
+          const original=C.isConnector(this.drag.original)?C.detachAllFromAnnotation(this.drag.original):this.drag.original;
+          this.annotations[activeIndex] = M.translateAnnotation(original, dx, dy);
+          this.snapPreview=null;
+          this.reconcileConnections(this.annotations[activeIndex]?.id || null);
         }
       } else if (this.draft?.type === 'pen') {
         const last = this.draft.points[this.draft.points.length - 1];
         if (Math.hypot(point.x - last.x, point.y - last.y) > 1.5) this.draft.points.push(point);
       } else if (this.draft) {
         this.draft.x2 = point.x; this.draft.y2 = point.y;
+        if(C.isConnector(this.draft))this.draft=this.applyEndpointSnap(this.draft,'end',point,event);
+        else this.snapPreview=null;
         if (this.tool === 'crop') this.cropRect = M.normalizeRect(this.drag.start, point);
       }
       this.render();
@@ -406,10 +485,19 @@
       if (!this.drag) return false;
       const pointerId=event?.pointerId;
       if (this.activePointerId!==null&&pointerId!==undefined&&pointerId!==this.activePointerId) return false;
-      const drag=this.drag,draft=this.draft,tool=this.tool,selectedIndex=this.selectedIndex;
+      const drag=this.drag,tool=this.tool,selectedIndex=this.interactionIndex(drag);let draft=this.draft;
       let finalPoint=this.lastInteractionPoint;
       if(!options.useLastPoint&&Number.isFinite(event?.clientX)&&Number.isFinite(event?.clientY))finalPoint=this.boundedPoint(this.docPoint(event));
-      if(draft&&DRAG_DRAW_TOOLS.has(draft.type)&&finalPoint){draft.x2=finalPoint.x;draft.y2=finalPoint.y;}
+      if(draft&&DRAG_DRAW_TOOLS.has(draft.type)&&finalPoint){
+        draft.x2=finalPoint.x;draft.y2=finalPoint.y;
+        if(C.isConnector(draft)){draft=this.applyEndpointSnap(draft,'end',finalPoint,event);this.draft=draft;}
+      }
+      if(drag.original&&drag.action==='resize'&&selectedIndex>=0&&finalPoint){
+        if(C.isConnector(drag.original)&&C.validEndpoint(drag.handle)){
+          this.annotations[selectedIndex]=this.applyEndpointSnap(drag.original,drag.handle,finalPoint,event);
+          C.assertEndpointPreserved(drag.original,this.annotations[selectedIndex],C.OPPOSITE_ENDPOINT[drag.handle]);
+        }
+      }
       // Clear every interaction flag before callbacks/rendering can trigger another event.
       this.draft=null;this.drag=null;this.resetInteractionState();this.suppressCompatClickUntil=Date.now()+350;
       try { if (this.canvas.hasPointerCapture(pointerId)) this.canvas.releasePointerCapture(pointerId); } catch {}
@@ -426,23 +514,28 @@
       }
       if(this.tool==='select')this.canvas.style.cursor='default';
       this.render();
-      if(selectionChanged)this.notifySelection();
+      if(selectionChanged||(committed&&drag.original&&drag.action==='resize'))this.notifySelection();
       if(committed)this.callbacks.onCommit?.();
       this.callbacks.onDiagnostic?.('pointer-end',{tool,committed,interaction:drag.action||'draw'});
       if(committed&&OBSCURE_TOOLS.has(draft?.type))this.callbacks.onDiagnostic?.('effect-commit',{tool:draft.type,annotationCount:this.annotations.length});
       return committed;
     }
 
-    resetInteractionState(){this.activePointerId=null;this.activeHandle=null;this.drawingStart=null;this.lastInteractionPoint=null;}
-    lostPointerCapture(event){if(this.drag)this.finishInteraction(event,{useLastPoint:true});}
+    resetInteractionState(){this.activePointerId=null;this.activeHandle=null;this.drawingStart=null;this.lastInteractionPoint=null;this.snapPreview=null;}
+    lostPointerCapture(event){
+      if(!this.drag||event?.pointerId!==this.activePointerId)return;
+      if(event?.buttons===0)return;
+      this.finishInteraction(event,{useLastPoint:true});
+    }
     mouseUpFallback(event){if(this.drag&&event.buttons===0)this.finishInteraction(event,{useLastPoint:true});}
     consumeCompatibilityClick(event){if(Date.now()<=this.suppressCompatClickUntil){event.preventDefault();event.stopImmediatePropagation?.();}}
+    doubleClick(event){if(this.tool!=='select'||!this.isReady())return;const point=this.boundedPoint(this.docPoint(event)),found=this.topHit(point,8,item=>item.type==='text');if(!found)return;event.preventDefault?.();this.selectedIndex=found.index;this.notifySelection();this.callbacks.onTextEditRequest?.(M.deepClone(found.item));this.render();}
 
     pointerCancel(event) {
       if (!this.drag) return;
       if (this.drag.pointerId!==undefined&&event.pointerId!==undefined&&this.drag.pointerId!==event.pointerId) return;
       try { if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId); } catch {}
-      this.draft=null;this.drag=null;
+      this.draft=null;this.drag=null;this.snapPreview=null;
       this.resetInteractionState();this.suppressCompatClickUntil=Date.now()+350;
       if(this.tool==='crop')this.cropRect=null;
       this.callbacks.onCropChange?.(false);this.render();
@@ -450,7 +543,10 @@
 
     deleteSelected() {
       if (this.selectedIndex < 0) return false;
-      const [removed]=this.annotations.splice(this.selectedIndex, 1);if(removed?.id)this.annotationIds.delete(removed.id);
+      const selected=this.annotations[this.selectedIndex];
+      const result=C.removeAnnotation(this.annotations,selected.id);
+      this.annotations=result.annotations;
+      this.annotationIds=new Set(this.annotations.map(item=>item.id));
       this.selectedIndex = -1;
       this.notifySelection();
       this.callbacks.onCommit?.();
@@ -485,6 +581,8 @@
           return b.x + b.width >= r.x && b.y + b.height >= r.y && b.x <= r.x + r.width && b.y <= r.y + r.height;
         })
         .map(item => M.translateAnnotation(item, -r.x, -r.y));
+      this.reconcileConnections(null);
+      this.annotationIds=new Set(this.annotations.map(item=>item.id));
       this.cropRect = null; this.draft = null; this.selectedIndex = -1;
       this.callbacks.onCropChange?.(false);
       this.callbacks.onBaseChanged?.();
@@ -513,10 +611,11 @@
           ctx.stroke();
         }
       } else if (item.type === 'line' || item.type === 'arrow') {
+        const path=G.pathForConnector(item);
         if (item.type === 'line') {
-          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+          ctx.beginPath(); this.tracePath(ctx,path); ctx.stroke();
         } else {
-          this.drawArrow(ctx, x1, y1, x2, y2, item.width || 5, A.normalizeArrowStyle(item.arrowStyle,item.arrowHead));
+          this.drawArrow(ctx, path, item.width || 5, A.normalizeArrowStyle(item.arrowStyle,item.arrowHead));
         }
       } else if (item.type === 'rect' || item.type === 'ellipse') {
         const r = M.normalizeRect({ x: x1, y: y1 }, { x: x2, y: y2 });
@@ -599,26 +698,28 @@
       return (r * 299 + g * 587 + b * 114) / 1000 > 155 ? '#111217' : '#ffffff';
     }
 
-    drawArrow(ctx, x1, y1, x2, y2, width, arrowStyle = 'modern') {
-      if (Math.hypot(x2 - x1, y2 - y1) < 1) return;
-      if (A.normalizeArrowStyle(arrowStyle) === 'classic') this.drawClassicArrow(ctx,x1,y1,x2,y2,width);
-      else this.drawModernArrow(ctx,x1,y1,x2,y2,width);
+    tracePath(ctx,path){ctx.moveTo(path.start.x,path.start.y);if(path.kind==='cubic'&&typeof ctx.bezierCurveTo==='function')ctx.bezierCurveTo(path.control1.x,path.control1.y,path.control2.x,path.control2.y,path.end.x,path.end.y);else if(path.kind==='cubic'){for(let i=1;i<=24;i++){const point=P.pointAt(path,i/24);ctx.lineTo(point.x,point.y);}}else ctx.lineTo(path.end.x,path.end.y);}
+
+    drawArrow(ctx, path, width, arrowStyle = 'modern') {
+      if (P.pathLength(path) < 1) return;
+      if (A.normalizeArrowStyle(arrowStyle) === 'classic') this.drawClassicArrow(ctx,path,width);
+      else this.drawModernArrow(ctx,path,width);
     }
 
-    drawClassicArrow(ctx, x1, y1, x2, y2, width) {
-      const geometry=A.classicGeometry(x1,y1,x2,y2,width);
+    drawClassicArrow(ctx, path, width) {
+      const geometry=A.classicPathGeometry(path,width);
       ctx.save();
       ctx.lineWidth=geometry.width;
       ctx.lineCap='butt';
       ctx.lineJoin='miter';
       ctx.miterLimit=8;
-      ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
-      ctx.beginPath();ctx.moveTo(geometry.wing1.x,geometry.wing1.y);ctx.lineTo(x2,y2);ctx.lineTo(geometry.wing2.x,geometry.wing2.y);ctx.stroke();
+      ctx.beginPath();this.tracePath(ctx,path);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(geometry.wing1.x,geometry.wing1.y);ctx.lineTo(geometry.x2,geometry.y2);ctx.lineTo(geometry.wing2.x,geometry.wing2.y);ctx.stroke();
       ctx.restore();
     }
 
-    drawModernArrow(ctx, x1, y1, x2, y2, width) {
-      const geometry=A.modernGeometry(x1,y1,x2,y2,width);
+    drawModernArrow(ctx, path, width) {
+      const geometry=A.modernPathGeometry(path,width);
       ctx.save();
       ctx.lineCap='round';
       ctx.lineJoin='round';
@@ -627,17 +728,22 @@
         ctx.beginPath();ctx.moveTo(segment.from.x,segment.from.y);ctx.lineTo(segment.to.x,segment.to.y);ctx.stroke();
       }
       ctx.lineWidth=Math.max(3,geometry.width*1.08);
-      ctx.beginPath();ctx.moveTo(geometry.wing1.x,geometry.wing1.y);ctx.lineTo(x2,y2);ctx.lineTo(geometry.wing2.x,geometry.wing2.y);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(geometry.wing1.x,geometry.wing1.y);ctx.lineTo(geometry.x2,geometry.y2);ctx.lineTo(geometry.wing2.x,geometry.wing2.y);ctx.stroke();
       ctx.restore();
     }
 
     drawSelection(item, ctx) {
       const scale = this.visualScale();
       const b = M.annotationBounds(item), p = 7 * scale;
-      const handles = M.resizeHandles(item);
+      const handles = this.selectionHandles(item);
       ctx.save(); ctx.setLineDash([5 * scale, 4 * scale]); ctx.lineWidth = 1.25 * scale; ctx.strokeStyle = '#8d79ff';
       if (item.type === 'arrow' || item.type === 'line') {
-        ctx.beginPath(); ctx.moveTo(item.x1, item.y1); ctx.lineTo(item.x2, item.y2); ctx.stroke();
+        const path=G.pathForConnector(item);
+        ctx.beginPath();this.tracePath(ctx,path);ctx.stroke();
+        if(path.kind==='cubic'){
+          ctx.setLineDash([3*scale,4*scale]);ctx.strokeStyle='rgba(141,121,255,.58)';
+          ctx.beginPath();ctx.moveTo(path.start.x,path.start.y);ctx.lineTo(path.control1.x,path.control1.y);ctx.moveTo(path.end.x,path.end.y);ctx.lineTo(path.control2.x,path.control2.y);ctx.stroke();
+        }
       } else {
         ctx.strokeRect(b.x-p,b.y-p,Math.max(1,b.width+p*2),Math.max(1,b.height+p*2));
       }
@@ -645,13 +751,28 @@
       if (handles.length) {
         handles.forEach(handle => {
           ctx.beginPath();
-          ctx.arc(handle.x,handle.y,6*scale,0,Math.PI*2);
-          ctx.fillStyle = '#ffffff'; ctx.fill();
-          ctx.lineWidth = 2 * scale; ctx.strokeStyle = '#765cff'; ctx.stroke();
+          const control=G.CONTROL_IDS.includes(handle.id),radius=(control?5.5:6)*scale;
+          ctx.arc(handle.x,handle.y,radius,0,Math.PI*2);
+          ctx.fillStyle = control?(handle.automatic?'#d9d2ff':'#ffffff'):'#ffffff'; ctx.fill();
+          ctx.lineWidth = 2 * scale; ctx.strokeStyle = control?'#9d8cff':'#765cff'; ctx.stroke();
         });
       } else {
         ctx.fillStyle = '#fff';
         [[b.x-p,b.y-p],[b.x+b.width+p,b.y-p],[b.x-p,b.y+b.height+p],[b.x+b.width+p,b.y+b.height+p]].forEach(([x,y])=>{ctx.beginPath();ctx.arc(x,y,3.5*scale,0,Math.PI*2);ctx.fill();});
+      }
+      ctx.restore();
+    }
+
+    drawSnapAnchors(preview,ctx){
+      const target=this.annotations.find(item=>item.id===preview.targetId);
+      if(!target)return;
+      const scale=this.visualScale();
+      ctx.save();ctx.shadowColor='rgba(0,0,0,.32)';ctx.shadowBlur=4*scale;
+      for(const anchor of C.anchorPoints(target)){
+        const active=anchor.id===preview.anchor;
+        ctx.beginPath();ctx.arc(anchor.x,anchor.y,(active?6:3.5)*scale,0,Math.PI*2);
+        ctx.fillStyle=active?'#765cff':'rgba(255,255,255,.94)';ctx.fill();
+        ctx.lineWidth=(active?2.4:1.4)*scale;ctx.strokeStyle=active?'#ffffff':'#765cff';ctx.stroke();
       }
       ctx.restore();
     }

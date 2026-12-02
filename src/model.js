@@ -1,9 +1,12 @@
 (function (root, factory) {
   const types = typeof module === 'object' && module.exports ? require('./annotation-types.js') : root.GrabbrAnnotationTypes;
-  const api = factory(types);
+  const connections = typeof module === 'object' && module.exports ? require('./connection-model.js') : root.GrabbrConnectionModel;
+  const connectorGeometry = typeof module === 'object' && module.exports ? require('./connector-geometry.js') : root.GrabbrConnectorGeometry;
+  const pathGeometry = typeof module === 'object' && module.exports ? require('./path-geometry.js') : root.GrabbrPathGeometry;
+  const api = factory(types, connections, connectorGeometry, pathGeometry);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.GrabbrModel = api;
-})(typeof self !== 'undefined' ? self : this, function (Types) {
+})(typeof self !== 'undefined' ? self : this, function (Types, Connections, ConnectorGeometry, PathGeometry) {
   'use strict';
 
   function normalizeRect(a, b) {
@@ -16,6 +19,7 @@
 
   function annotationBounds(item) {
     if (!item) return { x: 0, y: 0, width: 0, height: 0 };
+    if (ConnectorGeometry.isConnector(item)) return PathGeometry.pathBounds(ConnectorGeometry.pathForConnector(item));
     if (Types.coordinateKind(item) === 'points') {
       const xs = item.points.map(p => p.x), ys = item.points.map(p => p.y);
       return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
@@ -33,11 +37,7 @@
 
   function hitTest(item, point, padding = 8) {
     if (Types.hitMode(item) === 'segment') {
-      const vx = item.x2 - item.x1, vy = item.y2 - item.y1;
-      const lengthSquared = vx * vx + vy * vy;
-      const t = lengthSquared ? Math.max(0, Math.min(1, ((point.x - item.x1) * vx + (point.y - item.y1) * vy) / lengthSquared)) : 0;
-      const px = item.x1 + t * vx, py = item.y1 + t * vy;
-      return Math.hypot(point.x - px, point.y - py) <= padding + (item.width || 5) / 2;
+      return PathGeometry.distanceToPath(ConnectorGeometry.pathForConnector(item), point) <= padding + (item.width || 5) / 2;
     }
     if (item?.type === 'step') return Math.hypot(point.x - item.x, point.y - item.y) <= (item.radius || 16) + padding;
     return rectContains(annotationBounds(item), point, padding);
@@ -88,7 +88,7 @@
     if (Types.resizeMode(resized) === 'endpoints') {
       const endpoint=Types.endpointDescriptors(resized).find(value=>value.id===handleId);
       if(endpoint){resized[endpoint.xKey]=point.x;resized[endpoint.yKey]=point.y;}
-      return resized;
+      return endpoint ? Connections.detachEndpointFromAnnotation(resized, endpoint.id) : resized;
     }
     if (resized.type === 'step') {
       const distance = Math.hypot(point.x - resized.x, point.y - resized.y);
@@ -149,14 +149,17 @@
   }
 
   function supportsArrowHead(item) { return Types.supportsProperty(item, 'arrowStyle'); }
+  function supportsConnectionStyle(item) { return Types.supportsProperty(item, 'connectionStyle'); }
 
   function propertyProfile(value){const profile={};for(const property of Types.PROPERTY_NAMES)profile[property]=Types.supportsProperty(value,property);return profile;}
 
   function duplicateAnnotation(item, dx = 16, dy = 16, id = null) {
     if (!item) return null;
-    const duplicate = translateAnnotation(item, dx, dy);
-    duplicate.id = id || `${item.id || 'annotation'}-copy`;
-    return duplicate;
+    return Connections.duplicateAnnotations([item], {
+      dx,
+      dy,
+      idFactory: () => id || `${item.id || 'annotation'}-copy`
+    }).annotations[0] || null;
   }
 
   function deepClone(value) { return JSON.parse(JSON.stringify(value)); }
@@ -178,5 +181,5 @@
     canRedo() { return this.index >= 0 && this.index < this.items.length - 1; }
   }
 
-  return { normalizeRect, rectContains, annotationBounds, hitTest, mapClientToDocument, resizeHandles, hitResizeHandle, resizeAnnotation, translateAnnotation, supportsStrokeWidth, supportsFontSize, supportsColor, supportsAnnotationShadow, supportsArrowHead, propertyProfile, duplicateAnnotation, deepClone, History };
+  return { normalizeRect, rectContains, annotationBounds, hitTest, mapClientToDocument, resizeHandles, hitResizeHandle, resizeAnnotation, translateAnnotation, supportsStrokeWidth, supportsFontSize, supportsColor, supportsAnnotationShadow, supportsArrowHead, supportsConnectionStyle, propertyProfile, duplicateAnnotation, deepClone, History };
 });

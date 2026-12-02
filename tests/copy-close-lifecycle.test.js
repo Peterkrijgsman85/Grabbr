@@ -16,12 +16,13 @@ test('close-self markeert suppressie vóór uitsluitend het huidige annotatieven
   assert.doesNotMatch(body, /createWindow|createAnnotationWindow|ensureMainWindow/);
 });
 
-test('macOS Dock-activate opent ook opnieuw een hoofdvenster vanuit alleen-menubalkstatus', () => {
+test('macOS Dock-activate opent vanuit alleen-menubalkstatus een frisse home en behoudt zichtbaar werk', () => {
   const match = main.match(/app\.on\('activate',[^\n]+/);
   assert.ok(match);
   assert.match(match[0], /handleAppActivate/);
   assert.match(main,/function handleAppActivate\(\)/);
-  assert.match(main,/activateMainWindow\(mainWindow,ensureMainWindow\)/);
+  assert.match(main,/openGrabbrHome\(\{source:'activate',onlyWhenNoVisible:true\}\)/);
+  assert.match(main,/if\(onlyWhenNoVisible&&visible\)/);
 });
 
 test('window-all-closed houdt Grabbr actief zolang tray bestaat', () => {

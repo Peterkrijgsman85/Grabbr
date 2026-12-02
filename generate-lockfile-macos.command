@@ -1,7 +1,8 @@
 #!/bin/bash
 
-# Grabbr 0.7.10 development-source: generate and validate the full npm lockfile.
+# Grabbr 0.8.0 final development-source: generate, safely remediate and validate the npm lockfile.
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+VALIDATION_STATE="${TMPDIR:-/tmp}/grabbr-validation-state-$$-${RANDOM}.json"
 cd "$SCRIPT_DIR" || {
   echo "FAILED: de Grabbr-bronmap kon niet worden geopend."
   printf '\nDruk op Enter om Terminal te sluiten...'
@@ -11,6 +12,7 @@ cd "$SCRIPT_DIR" || {
 
 finish() {
   code="$1"
+  /bin/rm -f -- "$VALIDATION_STATE"
   echo
   if [ "$code" -eq 0 ]; then
     echo "============================================================"
@@ -20,6 +22,7 @@ finish() {
     echo "============================================================"
     echo "FAILED: lokale validatie is gestopt. Lees de fout hierboven."
     echo "package-lock.json is niet verwijderd; corrigeer de fout en probeer opnieuw."
+    echo "Gegenereerde output blijft bij een fout beschikbaar voor troubleshooting."
     echo "============================================================"
   fi
   printf '\nDruk op Enter om Terminal te sluiten...'
@@ -40,7 +43,7 @@ run_step() {
   fi
 }
 
-echo "Grabbr 0.7.10 — volledige lokale lockfile-validatie"
+echo "Grabbr 0.8.0 final — volledige lokale lockfile- en securityvalidatie"
 echo "Bronmap: $SCRIPT_DIR"
 
 if ! command -v node >/dev/null 2>&1; then
@@ -54,7 +57,9 @@ fi
 
 run_step "Node.js-versie" node --version
 run_step "npm-versie" npm --version
+run_step "Beginsituatie van gegenereerde validatiemappen vastleggen" node scripts/cleanup-validation-output.js snapshot "$VALIDATION_STATE" "$SCRIPT_DIR"
 run_step "Volledige package-lock.json genereren" npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+run_step "Veilige niet-breaking auditfix in package-lock.json proberen" npm run audit:fix:safe
 
 echo
 echo "--- Bestaande node_modules veilig verwijderen ---"
@@ -72,5 +77,6 @@ fi
 run_step "Schone installatie uit package-lock.json" npm ci --ignore-scripts --no-audit --no-fund
 run_step "Volledige testsuite" npm test
 run_step "Statische JavaScript-controles" npm run check
-run_step "Dependency-audit en CycloneDX-SBOM" npm run security:release
+run_step "Production- en development-audit plus CycloneDX-SBOM" npm run security:release
+run_step "Tijdelijke validatie-output opruimen" node scripts/cleanup-validation-output.js cleanup "$VALIDATION_STATE" "$SCRIPT_DIR"
 finish 0

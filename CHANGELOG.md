@@ -2,6 +2,108 @@
 
 Alle belangrijke wijzigingen aan Grabbr worden in dit bestand bijgehouden.
 
+## 0.8.0 — 2026-12-02
+
+### Final: dependency-audit en release-evidence
+
+- De production/runtime-boom wordt hard geblokkeerd op high/critical via `npm audit --omit=dev --audit-level=high`.
+- De volledige development/build-boom wordt apart geaudit en als evidence bewaard; critical of een niet-beoordeelde high finding blokkeert.
+- De bekende dev-only `minimatch`-keten en `tar`-finding hebben een expliciete review met production-zero-voorwaarde.
+- macOS- en Windows-helpers proberen eerst een niet-geforceerde package-lock-only auditfix, behouden Electron 45.5.0 en electron-builder 26.18.1, en bewaren audit evidence na validatie.
+- CI en de tagworkflow publiceren gescheiden production/development-audits, een machineleesbare samenvatting en de CycloneDX-SBOM.
+- Alle bevestigde RC2-functionaliteit blijft ongewijzigd; er zijn geen native artifacts, tag of release gemaakt.
+
+### RC2: custom dropdowns en finale releasevalidatie
+
+- Alle relevante native OS-selectmenu's zijn visueel vervangen door één herbruikbare Grabbr-combobox/listboxcomponent met eigen optielijst en SVG-chevron.
+- De component ondersteunt één open menu, click-outside, viewport-aware boven/onder openen, selected/hover/focus/disabled en volledige toetsenbordnavigatie met correcte ARIA-semantiek.
+- De onderliggende selectwaarden, change-events, settingsopslag en migratiecontracten blijven behouden.
+- Tekst wijzigen en Verwijderen staan consequent verticaal onder elkaar, volledig breed en gelijk van hoogte; verwijderen blijft destructief.
+- Finale regressiecontrole uitgevoerd over connectorgraph/handoff, migraties, snapping/curves, Undo/Redo, copy/paste, autosave/history, lagen, DPI/zoom, export, OCR, startup/hotkeys/window reuse en updatedownload.
+- Geen nieuwe functionaliteit of architectuurrefactor toegevoegd.
+- Pijlen en lijnen kunnen tevens snappen op acht geometrisch correcte ellipsomtrekankers. Diagonale punten gebruiken de ellipsparameterisatie; automatische curves gebruiken de actuele uitwendige ellipsnormal en gekoppelde endpoints volgen ellips move/resize.
+- Expliciet **Grabbr openen** via Dock/tray/menubalk of Windows app-reopen opent vanuit background/no-visible-window een schoon startscherm. Pending autosave wordt vóór veilig vensterhergebruik geflusht; history/projectbestanden worden niet verwijderd of gedupliceerd. Zichtbaar annotatiewerk blijft bij een gewone macOS activate behouden.
+
+### Release candidate: laatste polishronde
+
+- De detach-selection-handoff is gerepareerd voor beide connectoruiteinden, pijl/lijn en Recht/Gebogen/Automatisch: het gekoppelde punt volgt direct kader move/resize, terwijl het vrije punt exact blijft staan.
+- Alle selects gebruiken één toegankelijke Grabbr-stijl; tekstselectieacties hebben een responsive layout met duidelijke destructieve verwijderactie.
+- Object copy/paste gebruikt opeenvolgende 16px-offsets, unieke IDs en altijd volledig losgemaakte geplakte connectoren zonder gedeelde curve- of connectionreferenties.
+- Annotaties renderen en hit-testen volgens vaste semantische lagen, onafhankelijk van toevoegvolgorde; export gebruikt dezelfde volgorde zonder editorhandles.
+- Automatische curves volgen kardinale ankernormalen en kiezen bij hoekankers deterministisch de beste zijde met begrensde controlafstand.
+- Bestaande tekst is rechtstreeks bewerkbaar via Tekst-toolklik of dubbelklik in Selecteren, met één commit en behoud van ID en stijl.
+- Windows OCR gebruikt een in-memory Windows.Media.Ocr-pipeline, UTF-8-resultaat, tekstnormalisatie en clipboardreadback met afzonderlijke empty/OCR/clipboard-foutstatus. macOS Vision blijft ongewijzigd.
+- Brede renderer-, model-, DOM- en platformintegratietests toegevoegd; geen obstacle routing of nieuwe scope.
+
+### Fase 4: endpoint-isolatie, polish en compatibiliteit
+
+- Een intermitterende regressie is structureel opgelost: opnieuw snappen of aanpassen van `start` kan `end`, eindanker, eindpositie of de controlpointrelatie van de eindzijde niet meer wijzigen; dezelfde garantie geldt omgekeerd.
+- `connection-model.js` gebruikt één immutable, deep-clonend endpointmutatiepad met expliciete snapshots en invariantcontrole van het onaangeraakte uiteinde.
+- CanvasEngine bewaart pointer-handle-identiteit en bouwt iedere endpointdrag vanuit dezelfde committed `drag.original`. Pointermove en pointerup committen alleen het bedoelde uiteinde en voeren geen volledige graph-reconciliatie uit tijdens die drag.
+- Een direct aangeklikt kader neemt nu atomisch de selectie over van een geselecteerde connector. Voor de handoff worden alle tijdelijke connectorstates committed/idle gemaakt en de nieuwe kaderdrag wordt aan de stabiele kader-ID gekoppeld.
+- Vertraagde `lostpointercapture`-events met `buttons === 0` van de vorige endpointinteractie worden genegeerd wanneer een nieuwe kaderdrag al actief is. De nieuwe drag kan daardoor niet meer intermitterend voortijdig worden afgerond.
+- Move/resize resolveert de actieve annotatie via `drag.annotationId` in plaats van uitsluitend via een mogelijk gewijzigde `selectedIndex`.
+- Volledige graph-normalisatie blijft behouden voor sceneherstel en kaderverplaatsing/-resize, zodat beide gekoppelde uiteinden daar bewust hun ankers blijven volgen.
+- Rechte, handmatig gebogen en automatische connectoren bewaren de juiste controlpointrelatie bij endpointmutaties.
+- Nieuwe integratietests dekken start/eind resnap, directe kaderhandoff zonder deselectie, delayed lost-capture, kader move/resize, exact één uiteinde losmaken, herhaald heen-en-weer snappen, overlap, Option/Alt, vrije/gekoppelde control points, Undo/Redo, autosave, history reopen, graph-copy en schema-3-roundtrip.
+- Fase-4-compatibiliteitscontrole behoudt hit-testing, export zonder handles, DPI/zoom, migraties en alle fase-2-/fase-3-functionaliteit zonder obstacle routing of scope-uitbreiding.
+
+### Fase 3: Bézier-curves en handmatige grab points
+
+- Pijlen en lijnen ondersteunen `straight`, `curved` en `auto`, zichtbaar als **Recht**, **Gebogen** en **Automatisch**.
+- Gebogen connectoren gebruiken twee cubic Bézier-control points die bij selectie zichtbaar en versleepbaar zijn. De punten ondersteunen zowel een rustige enkele bocht als een S-curve.
+- Automatische control points worden deterministisch uit begin/eindpositie en gekoppelde ankerzijden afgeleid. Volledige obstacle routing is bewust niet toegevoegd.
+- Handmatige curvepunten worden als eindpuntrelatieve offsets bewaard, zodat kaderverplaatsing en -resize de gekozen curvevorm niet onnodig verliezen.
+- Klassieke en moderne pijlen renderen langs hetzelfde curvepad; de pijlpunt volgt de Bézier-eindtangent.
+- Curve-hit-testing, selectie, zoom-/DPI-onafhankelijke handles, automatische reset en export zonder editorhandles zijn toegevoegd.
+- Undo/Redo, copy/paste, autosave, history reopen en project-roundtrip bewaren verbindingsstijl en curvevorm.
+- `.grabbr` schrijft `schemaVersion: 3`; schema 1 en 2 migreren visueel behoudend naar rechte connectoren.
+- Uitgebreide geometrie-, model-, CanvasEngine-interactie-, renderer/DOM-, hit-test-, export- en migratietests toegevoegd.
+
+### Fase 2: magnetische ankerpunten
+
+- Pijl- en lijneindpunten klikken binnen 12 logische pixels vast op de acht kaderankers; de afstand blijft onafhankelijk van canvas-DPI en editorzoom.
+- Contextuele ankerfeedback verschijnt alleen tijdens tekenen of endpoint-resize nabij een geldig doel. Het actieve anker is duidelijk gemarkeerd en editorfeedback wordt nooit geëxporteerd.
+- Option (macOS) en Alt (Windows) schakelen snapping tijdelijk uit; de persistente editorinstelling **Magnetisch vastklikken** staat standaard aan.
+- Buiten de snapzone slepen maakt het betreffende eindpunt los. Hetzelfde eindpunt kan direct met een ander anker of kader worden verbonden.
+- Alleen zichtbare rechthoekige kaders zijn kandidaten. Dichtstbijzijnde afstand wint; bij gelijke afstand wint het bovenste kader in scenevolgorde.
+- Model-, CanvasEngine-, renderer-/DOM- en regressietests dekken snapping, overlap, modifiers, instellingen, export en behoud van fase-1-relaties.
+- Bézier-curves, grab points en automatische C-/S-curves zijn in fase 3 toegevoegd; obstacle routing blijft bewust buiten 0.8.0 fase 3.
+
+### Fase 1: verbindingsmodel
+
+- Zuivere `connection-model.js` toegevoegd voor stabiele begin- en eindrelaties van pijlen/lijnen naar kader-ID's.
+- Ieder kader heeft acht deterministische ankers: vier hoeken en vier zijmiddens.
+- Gekoppelde eindpunten volgen kaderverplaatsing en -resize. Endpoint-resize maakt alleen dat eindpunt los; een handmatig verplaatste pijl/lijn wordt volledig vrijgemaakt.
+- Verwijderen van een gekoppeld kader laat connectors veilig bestaan en behoudt de laatst geldige eindpuntcoördinaten.
+- Enkelvoudige copy/paste maakt externe relaties los; graph-copy remapt interne doel-ID's en verwijdert externe relaties.
+- Relaties maken deel uit van scene-snapshots en werken daardoor met Undo/Redo, autosave, history reopen en project-roundtrip.
+- `.grabbr` is verhoogd naar `schemaVersion: 2`; schema-1-projecten worden bij openen gecontroleerd gemigreerd.
+- Uitgebreide domein-, engine-, migratie- en regressietests toegevoegd.
+
+### Bewust niet in fase 1
+
+- Geen zichtbare snapping of magnetische interactie.
+- Geen Bézier-curves, grab points of automatische routing.
+- Geen `.app`, `.exe`, Git-tag of GitHub-release als onderdeel van deze sourcelevering.
+
+## 0.7.11 — 2026-12-02
+
+### Opgelost
+
+- De runtime-capabilitytest verwacht niet langer hardcoded Electron 45.4.1, maar vergelijkt de exact gepinde Electron-versie dynamisch tussen `package.json`, de root van `package-lock.json` en — bij een volledige lockfile — `node_modules/electron`.
+- Andere onderhoudstests gebruiken voor actuele Electron-runtimegegevens dezelfde pakketmetadata. Een nieuwe regressiegate voorkomt dat actuele Grabbr-, Electron- of electron-builderversies opnieuw als duplicaat in onderhoudstests worden vastgelegd.
+- De historische macOS-bootstrap gebruikt Electron 45.5.0 en wordt dynamisch tegen de dependencyversie gecontroleerd.
+
+### Gewijzigd
+
+- Grabbr-versie verhoogd naar 0.7.11 en Electron exact gepind op 45.5.0 in package- en lockmetadata.
+- Release-, validatie- en uploaddocumentatie bijgewerkt naar 0.7.11.
+
+### Behouden
+
+- De volledige 0.7.10-stabilisatiebasis, inclusief packaged smoke-tests, navigatie-/popupblokkering, audit/SBOM, native checklist, vensterhergebruik, directe geverifieerde updatedownload naar Downloads en success-only cleanup van lokale validatie-output.
+
 ## 0.7.10 — 2026-12-01
 
 ### Toegevoegd
@@ -9,6 +111,7 @@ Alle belangrijke wijzigingen aan Grabbr worden in dit bestand bijgehouden.
 - Echte packaged smoke-tests voor de unpacked macOS arm64- en Windows x64-app, met bewijs voor processtart, lokaal hoofdvenster, preload-bridge, renderer-ready, IPC-roundtrip, versie en runtimearchitectuur.
 - Release-evidence via een machineleesbaar npm-auditrapport en CycloneDX-SBOM; high/critical bevindingen of ontbrekende evidence blokkeren de draft-release.
 - Volledige native releasechecklist en een exact GitHub-uploadmanifest met toevoegen/vervangen/verwijderen en expliciete generated-folderuitsluitingen.
+- Consistente success-only cleanup in de lokale macOS- en Windows-lockfilehelpers: tijdelijke `node_modules/`, `release-evidence/` en tijdens dezelfde run gemaakte validatie-/buildoutput worden pas na alle geslaagde gates verwijderd; bij failure blijft diagnostische output behouden en lockfile/source worden nooit verwijderd.
 - Een kleine zuivere lineaire padgeometriemodule als uitbreidingsgrens voor toekomstige Bézier-geometrie, zonder connectors of controlpoints te activeren.
 
 ### Beveiligd

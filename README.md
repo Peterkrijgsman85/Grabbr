@@ -2,14 +2,43 @@
 
 Grabbr is een screenshottool voor **macOS en Windows** met vensterselectie, fullscreen gebiedsselectie, een instelbare vensterschaduw en een uitgebreide annotatie-editor. De app gebruikt geen account, backend of cloudopslag.
 
+## Grabbr 0.8.0 final development-source
+
+De final-source bevriest de bevestigde RC2-functionaliteit en scherpt uitsluitend dependency-audit, evidence, SBOM, validatiehelpers, release-readiness en GitHub Actions aan.
+
+- Alle zes logische editor- en instellingenpulldowns gebruiken één herbruikbare eigen Grabbr-dropdown. De onderliggende waarden, change-events en settingsmigraties blijven gelijk, maar macOS-/Windows-native optiemenu’s worden niet meer getoond.
+- De component biedt een eigen SVG-chevron, geselecteerde optie, hover/focus/disabled, click-outside, maximaal één open menu, viewport-aware boven/onder-plaatsing en toetsenbordbediening met pijlen, Enter, Space, Escape, Home en End. Trigger, listbox en opties gebruiken correcte ARIA-semantiek.
+- **Tekst wijzigen** staat altijd boven **Verwijderen**; beide acties zijn volledige breedte, gelijk van hoogte en verticaal gescheiden. Verwijderen blijft destructief.
+- De bevestigde connectorgraph-, detach/resnap- en selection-handofffixes blijven ongewijzigd behouden.
+- De finale regressieronde dekt migraties, snapping, curves, grab points, Undo/Redo, copy/paste, autosave/history, renderlagen, DPI/zoom, export, OCR, startup/hotkeys/window reuse en updatedownload.
+- Geen nieuwe functionaliteit, maintenance-release of architectuurrefactor toegevoegd.
+
+### Ellipse-snapping
+
+- Pijlen en lijnen kunnen nu naast kaders ook op ellipsen snappen met acht contextuele omtrekankers: `n`, `ne`, `e`, `se`, `s`, `sw`, `w` en `nw`.
+- De vier diagonale punten liggen werkelijk op de ellips via de ellipsparameterisatie en zijn geen bounding-boxhoeken. Dit werkt ook voor brede en hoge niet-cirkelvormige ellipsen.
+- Ellipsconnections bewaren expliciet `targetType: ellipse` en de geometrische uitwendige normal. Bij move/resize worden endpointpositie en normal vanuit de actuele ellips opnieuw berekend.
+- Automatische curves gebruiken de echte ellipsnormal, ook op diagonale ankers, zodat de aansluiting zoveel mogelijk loodrecht op de omtrek staat.
+- Bestaande contextfeedback, 12px-snapafstand, Option/Alt-bypass, detach/resnap, onafhankelijke endpoints, selection-handoff, curves, projectroundtrip en exportgedrag blijven behouden.
+
+### Expliciet Open Grabbr
+
+- Een expliciete Dock-, tray- of menubalkactie **Grabbr openen** vanuit background/no-visible-window opent voortaan het lege standaardstartscherm en herstelt niet stil de laatst gebruikte screenshot- of projectscene.
+- Wanneer hetzelfde venster wordt hergebruikt, wordt pending projectautosave eerst geflusht en daarna alleen de venstercontext teruggezet. History- en projectbestanden blijven bestaan en er ontstaat geen nieuw history-item.
+- Een zichtbaar actief annotatievenster wordt door een ongerelateerd macOS activate-event niet gewist.
+- **Laatste screenshot openen**, een carousel/history-item, een `.grabbr`-bestand, capture/hotkey en Instellingen behouden elk hun eigen expliciete intent.
+- Login/background-start blijft verborgen en onderdrukt een initiële activate zonder gebruikersactie.
+
+Zie `GITHUB-UPLOAD-MANIFEST-0.8.0.md` voor exact toevoegen, vervangen en verwijderen ten opzichte van de bevestigde RC2-source.
+
 ## Nieuw in 0.7.10
 
 0.7.10 is bewust de laatste onderhouds- en stabilisatierelease vóór 0.8.0 en voegt geen gebruikersfunctionaliteit toe.
 
 - De native releaseworkflow start de echte unpacked app op macOS arm64 en Windows x64 en valideert hoofdvenster, lokale `file:`-content, preload-API, renderer-ready en een echte IPC-roundtrip vóór artifacts worden geaccepteerd.
 - Ieder hoofd-, annotatie-, instellingen- en overlayvenster weigert nieuwe vensters, externe navigatie en redirects. Externe GitHub-pagina's blijven uitsluitend via de bestaande gevalideerde main-processhandlers naar de standaardbrowser lopen.
-- De releasegate maakt een npm-auditrapport en CycloneDX-SBOM. High/critical dependencybevindingen, ontbrekende evidence, een onvolledige lockfile, falende tests of checks blokkeren de release.
-- `NATIVE-RELEASE-CHECKLIST.md` legt de volledige macOS- en Windows-praktijktest vast; `GITHUB-UPLOAD-MANIFEST-0.7.10.md` noemt exact welke bestanden bij handmatige GitHub-upload moeten worden toegevoegd, vervangen en verwijderd.
+- De releasegate bewaart aparte production/runtime- en development/build-auditrapporten, een review-samenvatting en CycloneDX-SBOM. Production high/critical, development critical, niet-beoordeelde development high, ontbrekende evidence, een onvolledige lockfile, falende tests of checks blokkeren de release.
+- `NATIVE-RELEASE-CHECKLIST.md` legt de volledige macOS- en Windows-praktijktest vast; het toenmalige uploadmanifest legde exact vast welke bestanden bij handmatige GitHub-upload moesten worden toegevoegd, vervangen en verwijderd.
 - Lineaire padgeometrie is in een kleine zuivere module ondergebracht. Bestaande lijn- en pijlweergave blijft gelijk; connectors, snapping en Bézier-controlpoints worden nog niet geactiveerd.
 - De bevestigde 0.7.9-fixes blijven behouden: veilig vensterhergebruik direct na opstarten en updatedownload zonder locatievraag naar de standaardmap **Downloads**, inclusief voortgang, naamconflictafhandeling en SHA-256-verificatie.
 
@@ -40,11 +69,11 @@ Grabbr is een screenshottool voor **macOS en Windows** met vensterselectie, full
 - De vaste kleurvulling wordt nu zowel door CSP-veilige stylesheet-fallbacks als bij rendererinitialisatie via CSSOM gezet. Daardoor gedragen vaste en persoonlijke swatches zich identiek, ook wanneer de Content Security Policy inline HTML-stijlen blokkeert.
 - Het eigenschappenpaneel gebruikt één centrale type-matrix. Zonder selectie toont het uitsluitend defaults van de actieve tekentool; met selectie uitsluitend properties van dat object. Lijndikte, tekst-/stapgrootte, blur-/pixelintensiteit, pijlstijl, schaduw en kleur kunnen daardoor niet meer bij irrelevante annotatietypen zichtbaar of actief blijven. Toolwissel wist een oude selectie; undo/redo en projectreopen synchroniseren de matrix opnieuw.
 
-Magnetische kaderankers, snap-to-connectors, Bézier-curves en grab points zijn bewust uitgesteld tot 0.8.0. In 0.7.8 zijn geen connectorrelaties of curve-controlpoints toegevoegd.
+De 0.8.0 fase-3-bron voegt cubic Bézier-curves, handmatige grab points en voorspelbare automatische C-/S-curves toe. Volledige obstacle routing rond andere objecten blijft bewust buiten fase 3.
 
 ## Nieuw in 0.7.7
 
-- **Bewerkbare `.grabbr`-projecten** gebruiken een gevalideerde ZIP-container met `schemaVersion: 1`, manifest, document, originele bron, actuele documentbron en preview. Annotaties blijven losse objecten met stabiele IDs en hun geometrie en stijl. Projecten worden alleen automatisch gemaakt bij een save-, copy- of historyactie wanneer er annotaties zijn; een bestaande projectstatus wordt niet gewist als annotaties later worden verwijderd.
+- **Bewerkbare `.grabbr`-projecten** zijn in 0.7.7 geïntroduceerd met `schemaVersion: 1`. De 0.8.0-lezer migreert die containers naar schema 3 voor connectorrelaties en curvegeometrie; manifest, document, originele bron, actuele documentbron, preview, stabiele IDs, geometrie en stijl blijven behouden.
 - Nieuwe annotaties krijgen direct een stabiele unieke object-ID. Legacy projecten met ontbrekende of dubbele IDs worden bij load gecontroleerd gemigreerd zonder annotaties te verliezen; scene-switch en window reuse vervangen de volledige ID-index zodat IDs nooit tussen screenshots lekken.
 - **Lokale screenshotgeschiedenis** bewaart crash-safe maximaal 50 afbeeldingscaptures, ook clipboard-only captures. OCR-resultaten worden niet opgenomen. Onderaan ieder annotatievenster staat een standaard ingeklapte carousel met Openen, Tonen in Finder/Verkenner, Kopiëren en Verwijderen uit geschiedenis.
 - Openen of herhaald openen vanuit **Recente screenshots** koppelt ieder nieuw onafhankelijk annotatievenster aan hetzelfde bestaande history-ID en, indien aanwezig, hetzelfde `.grabbr`-project. Alleen een echte nieuwe capture registreert een nieuw history-item.
@@ -67,7 +96,7 @@ De app heet zichtbaar **Grabbr Development**. Hij wordt alleen lokaal ad-hoc ver
 
 ### Development source lokaal valideren
 
-Pak de bron uit en dubbelklik op `generate-lockfile-macos.command` op macOS of `generate-lockfile-windows.bat` op Windows. De helper controleert Node.js/npm, genereert de volledige `package-lock.json`, maakt `node_modules` schoon, voert `npm ci --ignore-scripts --no-audit --no-fund` uit en draait `npm test`, `npm run check` en `npm run security:release`. Het venster blijft open met een duidelijke SUCCESS/FAILED-status. Zie ook `LOCAL-VALIDATION.txt` en `NATIVE-RELEASE-CHECKLIST.md`.
+Pak de bron uit en dubbelklik op `generate-lockfile-macos.command` op macOS of `generate-lockfile-windows.bat` op Windows. De helper controleert Node.js/npm, genereert de volledige `package-lock.json`, maakt `node_modules` schoon, voert `npm ci --ignore-scripts --no-audit --no-fund` uit en draait `npm test`, `npm run check` en `npm run security:release`. Alleen na volledig succes ruimt hij `node_modules/` en andere uitsluitend tijdens die run gemaakte tijdelijke output op; `release-evidence/` blijft voor beoordeling behouden en staat in `.gitignore`. `package-lock.json` en echte bronbestanden blijven altijd behouden. Het venster toont welke mappen zijn verwijderd en eindigt met een duidelijke SUCCESS/FAILED-status. Zie ook `LOCAL-VALIDATION.txt` en `NATIVE-RELEASE-CHECKLIST.md`.
 
 ## Nieuw in 0.7.6
 
@@ -130,7 +159,7 @@ Releasebuilds krijgen de echte repository automatisch vanuit GitHub Actions. Een
 
 ### Draft releaseflow
 
-`.github/workflows/release.yml` start alleen op `v*`-tags waarvan de versie exact overeenkomt met `package.json` en waarvan de commit op `main`, `master` of `stable` staat. Na `npm ci`, tests, checks, dependency-audit en SBOM worden macOS arm64 en Windows x64 parallel gebouwd en als echte packaged app gestart voor een smoke-test. De workflow maakt pas daarna een Draft Release met gegenereerde notes, checksums, auditrapport, CycloneDX-SBOM en artifacts; publiceren blijft handmatig. Zie `RELEASE.md`.
+`.github/workflows/release.yml` start alleen op `v*`-tags waarvan de versie exact overeenkomt met `package.json` en waarvan de commit op `main`, `master` of `stable` staat. Na `npm ci`, tests, checks, de harde productionaudit, de beoordeelde developmentaudit en SBOM worden macOS arm64 en Windows x64 parallel gebouwd en als echte packaged app gestart voor een smoke-test. De workflow maakt pas daarna een Draft Release met gegenereerde notes, checksums, auditrapport, CycloneDX-SBOM en artifacts; publiceren blijft handmatig. Zie `RELEASE.md`.
 
 ### Coördinaten en Retina/DPI
 

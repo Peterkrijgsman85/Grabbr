@@ -25,5 +25,5 @@ test('full-screenshot copy gebruikt nooit renderer navigator.clipboard.write', (
 test('Ctrl-V plakt intern met offset en negeert tekstinvoer', () => {
   assert.match(renderer, /targetIsTextInput/);
   assert.match(renderer, /engine\.pasteAnnotation\(internalAnnotationClipboard, pasteOffset\)/);
-  assert.match(renderer, /pasteOffset = Math\.min\(96, pasteOffset \+ 8\)/);
+  assert.match(renderer, /pasteOffset = Math\.min\(128, pasteOffset \+ 16\)/);
 });

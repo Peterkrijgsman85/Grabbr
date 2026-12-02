@@ -1,5 +1,6 @@
 @echo off
 setlocal EnableExtensions
+set "VALIDATION_STATE=%TEMP%\grabbr-validation-state-%RANDOM%-%RANDOM%.json"
 
 cd /d "%~dp0"
 if errorlevel 1 (
@@ -7,7 +8,7 @@ if errorlevel 1 (
   goto :failed
 )
 
-echo Grabbr 0.7.10 - volledige lokale lockfile-validatie
+echo Grabbr 0.8.0 final - volledige lokale lockfile- en securityvalidatie
 echo Bronmap: %CD%
 echo.
 
@@ -32,8 +33,18 @@ call npm --version
 if errorlevel 1 goto :failed
 
 echo.
+echo --- Beginsituatie van gegenereerde validatiemappen vastleggen ---
+call node scripts\cleanup-validation-output.js snapshot "%VALIDATION_STATE%" "%~dp0"
+if errorlevel 1 goto :failed
+
+echo.
 echo --- Volledige package-lock.json genereren ---
 call npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+if errorlevel 1 goto :failed
+
+echo.
+echo --- Veilige niet-breaking auditfix in package-lock.json proberen ---
+call npm run audit:fix:safe
 if errorlevel 1 goto :failed
 
 echo.
@@ -64,9 +75,16 @@ call npm run check
 if errorlevel 1 goto :failed
 
 echo.
-echo --- Dependency-audit en CycloneDX-SBOM ---
+echo --- Production- en development-audit plus CycloneDX-SBOM ---
 call npm run security:release
 if errorlevel 1 goto :failed
+
+echo.
+echo --- Tijdelijke validatie-output opruimen ---
+call node scripts\cleanup-validation-output.js cleanup "%VALIDATION_STATE%" "%~dp0"
+if errorlevel 1 goto :failed
+
+if exist "%VALIDATION_STATE%" del /q "%VALIDATION_STATE%" >nul 2>&1
 
 echo.
 echo ============================================================
@@ -77,10 +95,12 @@ pause
 exit /b 0
 
 :failed
+if exist "%VALIDATION_STATE%" del /q "%VALIDATION_STATE%" >nul 2>&1
 echo.
 echo ============================================================
 echo FAILED: lokale validatie is gestopt. Lees de fout hierboven.
 echo package-lock.json is niet verwijderd; corrigeer de fout en probeer opnieuw.
+echo Gegenereerde output blijft bij een fout beschikbaar voor troubleshooting.
 echo ============================================================
 echo.
 pause

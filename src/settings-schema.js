@@ -9,7 +9,7 @@ const DEFAULT_SETTINGS=Object.freeze({
   general:{startup:false,afterCopy:'copy',hideGrabbrDuringCapture:true,recentScreenshotsExpanded:false,newScreenshotInNewWindow:true,lastCaptureMode:'region'},
   capture:{windowShadow:true},
   storage:{autoSave:true,directory:null,filenamePattern:DEFAULT_FILENAME_PATTERN,format:'png',jpegQuality:90},
-  editor:{strokeWidth:7,fontSize:28,stepSize:44,blurRadius:14,pixelBlockSize:12,annotationShadow:false,arrowStyle:'modern',colorPresets:[]},
+  editor:{strokeWidth:7,fontSize:28,stepSize:44,blurRadius:14,pixelBlockSize:12,annotationShadow:false,arrowStyle:'modern',connectionStyle:'auto',snapping:true,colorPresets:[]},
   updates:{automatic:true,lastCheckedAt:null,includePrereleases:false},
   recent:{lastSavedPath:null}
 });
@@ -45,6 +45,8 @@ function migrateSettings(raw={},defaultDirectory=null){
       pixelBlockSize:normalizeObscureIntensity('pixelate',raw.editor?.pixelBlockSize),
       annotationShadow:raw.editor?.annotationShadow===true,
       arrowStyle:['modern','classic'].includes(raw.editor?.arrowStyle)?raw.editor.arrowStyle:(raw.editor?.arrowHead==='sharp'?'classic':'modern'),
+      connectionStyle:['straight','curved','auto'].includes(raw.editor?.connectionStyle)?raw.editor.connectionStyle:'auto',
+      snapping:raw.editor?.snapping!==false,
       colorPresets:normalizePersonalPresets(raw.editor?.colorPresets)
     },
     updates:{automatic:raw.updates?.automatic!==false,lastCheckedAt:typeof raw.updates?.lastCheckedAt==='string'?raw.updates.lastCheckedAt:null,includePrereleases:raw.updates?.includePrereleases===true},

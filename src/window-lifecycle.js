@@ -10,6 +10,10 @@ class WindowLifecyclePolicy {
     this.suppressActivateUntil = now + this.suppressDurationMs;
   }
 
+  markBackgroundStart(now = Date.now()) {
+    this.suppressActivateUntil = Math.max(this.suppressActivateUntil, now + this.suppressDurationMs);
+  }
+
   shouldHandleActivate(now = Date.now()) {
     return now >= this.suppressActivateUntil;
   }

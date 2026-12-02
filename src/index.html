@@ -23,8 +23,8 @@
         </div>
       </div>
       <div class="header-actions">
-        <button id="undoBtn" title="Ongedaan maken (Ctrl/Cmd+Z)" disabled>↶</button>
-        <button id="redoBtn" title="Opnieuw (Ctrl/Cmd+Shift+Z)" disabled>↷</button>
+        <button id="undoBtn" class="history-icon-button" title="Ongedaan maken (Ctrl/Cmd+Z)" aria-label="Ongedaan maken" disabled><svg class="history-icon history-icon-undo" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.25 7.25H6.1m0 0 2.25-2.2M6.1 7.25l2.25 2.2M6.35 7.45c1.65-1.55 3.75-2.35 5.95-2.2 3.95.25 7 3.55 6.8 7.35-.2 3.7-3.35 6.6-7.15 6.6-2.65 0-5-1.35-6.3-3.45"/></svg></button>
+        <button id="redoBtn" class="history-icon-button" title="Opnieuw (Ctrl/Cmd+Shift+Z)" aria-label="Opnieuw" disabled><svg class="history-icon history-icon-redo" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.25 7.25H6.1m0 0 2.25-2.2M6.1 7.25l2.25 2.2M6.35 7.45c1.65-1.55 3.75-2.35 5.95-2.2 3.95.25 7 3.55 6.8 7.35-.2 3.7-3.35 6.6-7.15 6.6-2.65 0-5-1.35-6.3-3.45"/></svg></button>
         <span class="separator"></span>
         <button id="zoomOut" title="Uitzoomen">−</button>
         <span id="zoomLabel">100%</span>
@@ -98,12 +98,12 @@
           <div id="blurIntensityRow" class="property-control"><label for="blurRadius">Vervagen-intensiteit</label><div class="range-value-row"><input id="blurRadius" type="range" min="2" max="40" value="14" /><button id="blurOutput" class="numeric-value" type="button">14 px</button><input id="blurManual" class="numeric-manual hidden" type="number" min="2" max="40" /></div></div>
           <div id="pixelIntensityRow" class="property-control"><label for="pixelBlockSize">Pixelblokgrootte</label><div class="range-value-row"><input id="pixelBlockSize" type="range" min="3" max="40" value="12" /><button id="pixelOutput" class="numeric-value" type="button">12 px</button><input id="pixelManual" class="numeric-manual hidden" type="number" min="3" max="40" /></div></div>
           <div id="arrowStyleRow" class="property-control"><label for="arrowStyle">Pijlstijl</label><select id="arrowStyle"><option value="modern">Modern</option><option value="classic">Klassiek</option></select></div>
+          <div id="connectionStyleRow" class="property-control connector-style-control"><label for="connectionStyle">Verbinding</label><select id="connectionStyle"><option value="straight">Recht</option><option value="curved">Gebogen</option><option value="auto">Automatisch</option></select><button id="resetAutomaticCurve" type="button" title="Automatische curve opnieuw berekenen">Automatisch herstellen</button><small>Versleep bij Gebogen de twee rustige grab points. Een automatisch punt verslepen maakt de curve handmatig.</small></div>
           <label id="annotationShadowRow" class="property-control check-row hidden"><input id="annotationShadow" type="checkbox" /> Schaduw</label>
         </section>
         <section id="selectionPanel" class="hidden">
           <h2>Selectie</h2>
-          <button id="editSelectedText" class="wide hidden" type="button">Tekst wijzigen</button>
-          <button id="deleteSelection" class="danger wide">Verwijderen</button>
+          <div class="selection-actions"><button id="editSelectedText" class="wide hidden" type="button">Tekst wijzigen</button><button id="deleteSelection" class="danger wide">Verwijderen</button></div>
         </section>
       </aside>
     </main>
@@ -185,7 +185,9 @@
         <label for="defaultBlurRadius">Standaard vervagen-intensiteit</label><div class="range-value-row"><input id="defaultBlurRadius" type="range" min="2" max="40" /><button id="defaultBlurValue" type="button" class="numeric-value"></button><input id="defaultBlurManual" class="numeric-manual hidden" type="number" min="2" max="40" /></div>
         <label for="defaultPixelBlockSize">Standaard pixelblokgrootte</label><div class="range-value-row"><input id="defaultPixelBlockSize" type="range" min="3" max="40" /><button id="defaultPixelValue" type="button" class="numeric-value"></button><input id="defaultPixelManual" class="numeric-manual hidden" type="number" min="3" max="40" /></div>
         <label for="defaultArrowStyle">Standaard pijlstijl</label><select id="defaultArrowStyle"><option value="modern">Modern</option><option value="classic">Klassiek</option></select>
+        <label for="defaultConnectionStyle">Standaard verbinding</label><select id="defaultConnectionStyle"><option value="straight">Recht</option><option value="curved">Gebogen</option><option value="auto">Automatisch</option></select>
         <label class="storage-toggle"><input id="defaultAnnotationShadow" type="checkbox" /><span><strong>Standaard annotatieschaduw</strong><small>Voor pijl, lijn, kader, ellips, tekst en stapnummer.</small></span></label>
+        <label class="storage-toggle"><input id="snappingEnabled" type="checkbox" checked /><span><strong>Magnetisch vastklikken</strong><small>Laat pijl- en lijneindpunten vastklikken aan kaderankers. Houd Option (macOS) of Alt (Windows) ingedrukt om tijdelijk uit te schakelen.</small></span></label>
         </section>
         <section class="settings-panel about-panel" data-settings-panel="about">
           <div class="about-hero"><img src="../assets/icon.svg" alt="Grabbr" /><div><h3>Grabbr</h3><p>Screenshot- en annotatietool voor macOS en Windows.</p></div></div>
@@ -208,6 +210,9 @@
   <script src="coordinate-space.js"></script>
   <script src="annotation-ids.js"></script>
   <script src="annotation-types.js"></script>
+  <script src="path-geometry.js"></script>
+  <script src="connector-geometry.js"></script>
+  <script src="connection-model.js"></script>
   <script src="model.js"></script>
   <script src="numeric-values.js"></script>
   <script src="filename-pattern.js"></script>
@@ -215,10 +220,10 @@
   <script src="capture-policy.js"></script>
   <script src="obscure-render.js"></script>
   <script src="project-autosave-queue.js"></script>
-  <script src="path-geometry.js"></script>
   <script src="arrow-style.js"></script>
   <script src="color-presets.js"></script>
   <script src="text-dialog-controller.js"></script>
+  <script src="grabbr-dropdown.js"></script>
   <script src="canvas-engine.js"></script>
   <script src="renderer.js"></script>
 </body>

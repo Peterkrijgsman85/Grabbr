@@ -51,7 +51,7 @@ run_step() {
 }
 
 printf '%s\n' \
-  "Grabbr 0.7.10 — lokale macOS development-app" \
+  "Grabbr — lokale macOS development-app" \
   "Bronmap: $ROOT" \
   "Doel: $DEST_APP" \
   "" \
@@ -84,7 +84,7 @@ LOCK_PACKAGE_COUNT="$(node -e '
   const root=process.argv[1];
   const pkg=JSON.parse(fs.readFileSync(root+"/package.json","utf8"));
   const lock=JSON.parse(fs.readFileSync(root+"/package-lock.json","utf8"));
-  if(pkg.version!=="0.7.10")throw new Error(`verwacht 0.7.10, gevonden ${pkg.version}`);
+  if(!/^\d+\.\d+\.\d+$/.test(pkg.version))throw new Error(`ongeldige stabiele pakketversie: ${pkg.version}`);
   if(lock.version!==pkg.version||lock.packages?.[""]?.version!==pkg.version)throw new Error("package-lock.json-versie wijkt af");
   if(JSON.stringify(lock.packages?.[""]?.devDependencies)!==JSON.stringify(pkg.devDependencies))throw new Error("lockfile rootdependencies wijken af");
   console.log(Object.keys(lock.packages||{}).length);

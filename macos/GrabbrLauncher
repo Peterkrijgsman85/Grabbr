@@ -4,7 +4,7 @@ set -eu
 APP_CONTENTS="$(cd "$(dirname "$0")/.." && pwd)"
 APP_SOURCE="$APP_CONTENTS/Resources/app"
 SUPPORT="$HOME/Library/Application Support/Grabbr"
-VERSION="45.4.1"
+VERSION="45.5.0"
 ARCHIVE="electron-v$VERSION-darwin-arm64.zip"
 RUNTIME_DIR="$SUPPORT/Runtime-$VERSION-arm64"
 RUNTIME_APP="$RUNTIME_DIR/Grabbr Runtime.app"

@@ -27,14 +27,14 @@ test('Klassiek heeft rechte constante schacht en exact symmetrische 45-graden-zi
   assert.match(engine,/lineCap='butt'/);assert.match(engine,/lineJoin='miter'/);
 });
 
-test('Modern is recht maar organisch afgerond en subtiel smaller in het midden',()=>{
+test('Modern blijft organisch afgerond en subtiel smaller in het midden langs rechte en gebogen paden',()=>{
   const geometry=modernGeometry(0,0,160,0,10,20);
   const middle=geometry.segments[Math.floor(geometry.segments.length/2)].width;
   assert.ok(geometry.segments[0].width>middle);
   assert.ok(geometry.segments.at(-1).width>middle);
   assert.ok(geometry.segments.every(segment=>segment.from.y===0&&segment.to.y===0));
   assert.match(engine,/lineCap='round'/);assert.match(engine,/segment\.width/);
-  assert.doesNotMatch(engine,/quadraticCurveTo|bezierCurveTo/);
+  assert.match(engine,/bezierCurveTo/);
 });
 
 test('pijlstijl blijft behouden in copy-paste, scene/undo en projectexport',()=>{
@@ -44,7 +44,7 @@ test('pijlstijl blijft behouden in copy-paste, scene/undo en projectexport',()=>
   assert.match(engine,/scene\(\)/);
 });
 
-test('de huidige editor activeert nog geen magnetische ankers, snap-connectors, Bézier-controlpoints of grab points',()=>{
+test('de editor activeert cubic Bézier-curves en grab points via een afzonderlijk geometriecontract',()=>{
   const source=[engine,renderer].join('\n');
-  assert.doesNotMatch(source,/smartConnector|anchorId|snapToConnector|controlPoints|grabPoints/);
+  assert.match(source,/GrabbrConnectorGeometry|grabPoints|bezierCurveTo/);
 });

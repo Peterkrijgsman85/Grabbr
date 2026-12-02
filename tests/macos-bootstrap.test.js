@@ -5,6 +5,15 @@ const path = require('node:path');
 const root = path.join(__dirname, '..');
 const launcher = fs.readFileSync(path.join(root, 'macos', 'GrabbrLauncher'), 'utf8');
 const builder = fs.readFileSync(path.join(root, 'build-macos-arm64-test-app.sh'), 'utf8');
+const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+
+test('bootstrapruntime volgt dynamisch de exact gepinde Electron-dependency', () => {
+  const match = launcher.match(/^VERSION="([^"]+)"$/m);
+  assert.ok(match, 'launcher Electron VERSION ontbreekt');
+  assert.equal(match[1], pkg.devDependencies.electron);
+  const escapedElectron = pkg.devDependencies.electron.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  assert.match(builder, new RegExp(`Electron ${escapedElectron} arm64 runtime`));
+});
 
 test('macOS testlauncher vereist geen Node.js of npm', () => {
   assert.doesNotMatch(launcher, /\bnode\b|\bnpm\b/);

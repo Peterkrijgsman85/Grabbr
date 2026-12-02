@@ -4,8 +4,10 @@ const zlib = require('node:zlib');
 const path = require('node:path');
 const { normalizeAnnotations, assertUniqueAnnotations } = require('./annotation-ids.js');
 const { normalizeObscureIntensity } = require('./obscure-render.js');
+const Connections = require('./connection-model.js');
 const PROJECT_FORMAT = 'grabbr-project';
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 3;
+const SUPPORTED_SCHEMA_VERSIONS = new Set([1, 2, SCHEMA_VERSION]);
 const MAX_ENTRY_BYTES = 100 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(['arrow','line','rect','ellipse','pen','text','step','blur','pixelate','redact']);
 const ANNOTATION_SHADOW_TYPES = new Set(['arrow','line','rect','ellipse','text','step']);
@@ -43,24 +45,37 @@ function dataUrlToBuffer(dataUrl){const match=/^data:(image\/(?:png|jpeg));base6
 function bufferToDataUrl(bytes,mime='image/png'){return `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`;}
 function normalizeAnnotationProperties(annotations){return(annotations||[]).map(item=>{const normalized={...item};if(ANNOTATION_SHADOW_TYPES.has(normalized.type))normalized.annotationShadow=normalized.annotationShadow===true;else delete normalized.annotationShadow;if(normalized.type==='blur')normalized.blurRadius=normalizeObscureIntensity('blur',normalized.blurRadius);if(normalized.type==='pixelate')normalized.pixelBlockSize=normalizeObscureIntensity('pixelate',normalized.pixelBlockSize);return normalized;});}
 const normalizeAnnotationShadows=normalizeAnnotationProperties;
+function normalizeDocumentAnnotations(annotations,seed){
+  const ids=normalizeAnnotations(annotations||[],{seed,repairDuplicates:true});
+  const connections=Connections.normalizeAnnotations(normalizeAnnotationProperties(ids.annotations));
+  return{annotations:connections.annotations,idMigration:ids.report,connectionMigration:connections.report};
+}
+function migrateDocument(document,seed='grabbr-project'){
+  if(!document||!SUPPORTED_SCHEMA_VERSIONS.has(document.schemaVersion)||!document.scene||!Array.isArray(document.scene.annotations))throw new Error('Ongeldig of niet-ondersteund Grabbr-project.');
+  const sourceSchemaVersion=document.schemaVersion;
+  const normalized=normalizeDocumentAnnotations(document.scene.annotations,seed);
+  const migrated={...document,schemaVersion:SCHEMA_VERSION,scene:{...document.scene,annotations:normalized.annotations},editor:{...(document.editor||{}),selectedId:null},extensions:document.extensions&&typeof document.extensions==='object'?document.extensions:{}};
+  return{document:migrated,sourceSchemaVersion,idMigration:normalized.idMigration,connectionMigration:{...normalized.connectionMigration,fromSchemaVersion:sourceSchemaVersion,toSchemaVersion:SCHEMA_VERSION,changed:sourceSchemaVersion!==SCHEMA_VERSION||normalized.connectionMigration.changed}};
+}
 function validateDocument(document){
   if(!document||document.schemaVersion!==SCHEMA_VERSION||!document.scene||!Array.isArray(document.scene.annotations))throw new Error('Ongeldig of niet-ondersteund Grabbr-project.');
   assertUniqueAnnotations(document.scene.annotations);for(const item of document.scene.annotations){if(!ALLOWED_TYPES.has(item.type))throw new Error(`Onbekend annotatietype: ${item.type}`);}
+  Connections.assertConnections(document.scene.annotations);
   return document;
 }
 function encodeProject({scene,sourceDataUrl,currentDataUrl=null,previewDataUrl=null,name='Grabbr'}){
   const original=dataUrlToBuffer(sourceDataUrl);const current=currentDataUrl?dataUrlToBuffer(currentDataUrl):original;const sourceExt=original.mime==='image/jpeg'?'jpg':'png';const currentExt=current.mime==='image/jpeg'?'jpg':'png';
   const cleanScene=JSON.parse(JSON.stringify(scene||{}));delete cleanScene.baseDataUrl;delete cleanScene.originalDataUrl;
-  cleanScene.annotations=normalizeAnnotationProperties(normalizeAnnotations(cleanScene.annotations||[],{seed:`${name}|encode`,repairDuplicates:true}).annotations);
+  cleanScene.annotations=normalizeDocumentAnnotations(cleanScene.annotations||[],`${name}|encode`).annotations;
   const document=validateDocument({schemaVersion:SCHEMA_VERSION,scene:cleanScene,editor:{selectedId:null},extensions:{}});
   const manifest={format:PROJECT_FORMAT,schemaVersion:SCHEMA_VERSION,createdAt:new Date().toISOString(),name:String(name).slice(0,120),entries:{document:'document.json',source:`source/original.${sourceExt}`,current:`source/current.${currentExt}`,preview:previewDataUrl?'preview.png':null},mime:{source:original.mime,current:current.mime}};
   const entries={'manifest.json':JSON.stringify(manifest,null,2),'document.json':JSON.stringify(document,null,2),[manifest.entries.source]:original.bytes,[manifest.entries.current]:current.bytes};if(previewDataUrl)entries['preview.png']=dataUrlToBuffer(previewDataUrl).bytes;return encodeZip(entries);
 }
 function decodeProject(buffer){
   const entries=decodeZip(buffer);if(!entries['manifest.json']||!entries['document.json'])throw new Error('Manifest of document ontbreekt.');let manifest,document;try{manifest=JSON.parse(entries['manifest.json']);document=JSON.parse(entries['document.json']);}catch{throw new Error('Project-JSON is beschadigd.');}
-  if(manifest.format!==PROJECT_FORMAT||manifest.schemaVersion!==SCHEMA_VERSION)throw new Error('Niet-ondersteunde Grabbr-projectversie.');for(const value of Object.values(manifest.entries||{}))if(value!==null&&!safeEntryName(value))throw new Error('Manifest bevat een onveilig pad.');
-  if(!document||document.schemaVersion!==SCHEMA_VERSION||!document.scene||!Array.isArray(document.scene.annotations))throw new Error('Ongeldig of niet-ondersteund Grabbr-project.');
-  const normalized=normalizeAnnotations(document.scene.annotations,{seed:`${manifest.name||'Grabbr'}|${manifest.createdAt||''}`,repairDuplicates:true});document.scene.annotations=normalizeAnnotationProperties(normalized.annotations);document=validateDocument(document);
-  const source=entries[manifest.entries.source],current=entries[manifest.entries.current];if(!source||!current)throw new Error('Projectbron ontbreekt.');const sourceDataUrl=bufferToDataUrl(source,manifest.mime?.source);const currentDataUrl=bufferToDataUrl(current,manifest.mime?.current);return{manifest,document,sourceDataUrl,currentDataUrl,idMigration:normalized.report,scene:{...document.scene,baseDataUrl:currentDataUrl,originalDataUrl:sourceDataUrl}};
+  if(manifest.format!==PROJECT_FORMAT||!SUPPORTED_SCHEMA_VERSIONS.has(manifest.schemaVersion))throw new Error('Niet-ondersteunde Grabbr-projectversie.');for(const value of Object.values(manifest.entries||{}))if(value!==null&&!safeEntryName(value))throw new Error('Manifest bevat een onveilig pad.');
+  if(!document||document.schemaVersion!==manifest.schemaVersion)throw new Error('Manifest en document gebruiken verschillende projectversies.');
+  const migration=migrateDocument(document,`${manifest.name||'Grabbr'}|${manifest.createdAt||''}`);document=validateDocument(migration.document);manifest={...manifest,sourceSchemaVersion:manifest.schemaVersion,schemaVersion:SCHEMA_VERSION};
+  const source=entries[manifest.entries.source],current=entries[manifest.entries.current];if(!source||!current)throw new Error('Projectbron ontbreekt.');const sourceDataUrl=bufferToDataUrl(source,manifest.mime?.source);const currentDataUrl=bufferToDataUrl(current,manifest.mime?.current);return{manifest,document,sourceDataUrl,currentDataUrl,idMigration:migration.idMigration,connectionMigration:migration.connectionMigration,scene:{...document.scene,baseDataUrl:currentDataUrl,originalDataUrl:sourceDataUrl}};
 }
-module.exports={PROJECT_FORMAT,SCHEMA_VERSION,MAX_ENTRY_BYTES,safeEntryName,encodeZip,decodeZip,encodeProject,decodeProject,validateDocument,dataUrlToBuffer,bufferToDataUrl,normalizeAnnotationProperties,normalizeAnnotationShadows};
+module.exports={PROJECT_FORMAT,SCHEMA_VERSION,SUPPORTED_SCHEMA_VERSIONS,MAX_ENTRY_BYTES,safeEntryName,encodeZip,decodeZip,encodeProject,decodeProject,validateDocument,migrateDocument,dataUrlToBuffer,bufferToDataUrl,normalizeAnnotationProperties,normalizeAnnotationShadows};

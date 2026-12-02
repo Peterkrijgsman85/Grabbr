@@ -2,8 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const pathModule = require('node:path');
-const { linearPath, pointAt, vector } = require('../src/path-geometry.js');
-const { modernGeometry, classicGeometry } = require('../src/arrow-style.js');
+const { linearPath, cubicPath, pointAt, tangentAt, vector, distanceToPath, pathBounds } = require('../src/path-geometry.js');
+const { modernGeometry, classicGeometry, modernPathGeometry, classicPathGeometry } = require('../src/arrow-style.js');
 
 test('lineair padcontract centraliseert eindpunten, vector en interpolatie', () => {
   const path = linearPath(10, 20, 110, 70);
@@ -29,9 +29,16 @@ test('bestaande pijlen blijven lineair en behouden hun publieke geometrie', () =
   }
 });
 
-test('0.7.10 activeert bewust geen Bézier-controlpoints', () => {
-  const path = linearPath(0, 0, 10, 10);
-  assert.equal('control1' in path, false);
-  assert.equal('control2' in path, false);
-  assert.throws(() => pointAt({ kind:'bezier' }, 0.5), /Alleen lineaire paden/);
+test('cubic Bézier-pad ondersteunt interpolatie, bounds, hit-testing en eindtangent', () => {
+  const path = cubicPath({x:0,y:0},{x:50,y:100},{x:150,y:-100},{x:200,y:0});
+  assert.deepEqual(pointAt(path,0),{x:0,y:0});
+  assert.deepEqual(pointAt(path,1),{x:200,y:0});
+  assert.ok(pathBounds(path).height>0);
+  assert.ok(distanceToPath(path,pointAt(path,.5))<1e-6);
+  assert.ok(Math.abs(tangentAt(path,1).angle-Math.atan2(100,50))<1e-9);
+  for(const geometry of [classicPathGeometry(path,6),modernPathGeometry(path,6)]){
+    assert.equal(geometry.path.kind,'cubic');
+    assert.equal(geometry.angle,tangentAt(path,1).angle);
+    assert.ok(Number.isFinite(geometry.wing1.x));
+  }
 });

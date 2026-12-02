@@ -6,8 +6,8 @@
   'use strict';
 
   const definitions = {
-    arrow: { toolInteraction:'drag', coordinateKind:'endpoints', hitMode:'segment', resizeMode:'endpoints', properties:['color','strokeWidth','arrowStyle','annotationShadow'] },
-    line: { toolInteraction:'drag', coordinateKind:'endpoints', hitMode:'segment', resizeMode:'endpoints', properties:['color','strokeWidth','annotationShadow'] },
+    arrow: { toolInteraction:'drag', coordinateKind:'endpoints', hitMode:'segment', resizeMode:'endpoints', properties:['color','strokeWidth','arrowStyle','connectionStyle','annotationShadow'] },
+    line: { toolInteraction:'drag', coordinateKind:'endpoints', hitMode:'segment', resizeMode:'endpoints', properties:['color','strokeWidth','connectionStyle','annotationShadow'] },
     rect: { toolInteraction:'drag', coordinateKind:'endpoints', hitMode:'bounds', resizeMode:'box', properties:['color','strokeWidth','annotationShadow'] },
     ellipse: { toolInteraction:'drag', coordinateKind:'endpoints', hitMode:'bounds', resizeMode:'box', properties:['color','strokeWidth','annotationShadow'] },
     pen: { toolInteraction:'drag', coordinateKind:'points', hitMode:'bounds', resizeMode:'none', properties:['color','strokeWidth'] },
@@ -26,7 +26,7 @@
     select:'selection', crop:'drag',
     ...Object.fromEntries(Object.entries(ANNOTATION_TYPES).map(([type, definition]) => [type, definition.toolInteraction]))
   });
-  const PROPERTY_NAMES = Object.freeze(['color','strokeWidth','fontSize','stepSize','blurRadius','pixelBlockSize','arrowStyle','annotationShadow']);
+  const PROPERTY_NAMES = Object.freeze(['color','strokeWidth','fontSize','stepSize','blurRadius','pixelBlockSize','arrowStyle','connectionStyle','annotationShadow']);
   const DRAG_COMPLETION_TYPES = Object.freeze(['rect','arrow','line','ellipse','blur','pixelate','redact','crop']);
 
   function typeOf(value) { return typeof value === 'string' ? value : value?.type; }

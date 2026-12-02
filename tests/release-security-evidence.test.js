@@ -8,12 +8,14 @@ const release = fs.readFileSync(path.join(root, '.github', 'workflows', 'release
 const ci = fs.readFileSync(path.join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
 const gitignore = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
 
-for (const file of ['scripts/dependency-audit.js','scripts/generate-sbom.js','NATIVE-RELEASE-CHECKLIST.md','GITHUB-UPLOAD-MANIFEST-0.7.10.md']) {
+const uploadManifest = `GITHUB-UPLOAD-MANIFEST-${pkg.version}.md`;
+for (const file of ['scripts/dependency-audit.js','scripts/generate-sbom.js','scripts/cleanup-validation-output.js','security/dependency-audit-review.json','tests/validation-cleanup.test.js','NATIVE-RELEASE-CHECKLIST.md',uploadManifest]) {
   test(`${file} is onderdeel van de onderhoudsrelease`, () => assert.ok(fs.existsSync(path.join(root, file))));
 }
 
 test('package scripts maken audit en CycloneDX-SBOM reproduceerbaar', () => {
   assert.equal(pkg.scripts['audit:dependencies'], 'node scripts/dependency-audit.js');
+  assert.equal(pkg.scripts['audit:fix:safe'], 'npm audit fix --package-lock-only --ignore-scripts --no-fund --audit-level=critical');
   assert.equal(pkg.scripts.sbom, 'node scripts/generate-sbom.js');
   for (const script of ['scripts/dependency-audit.js','scripts/generate-sbom.js']) {
     assert.match(fs.readFileSync(path.join(root, script), 'utf8'), /Object\.keys\(lock\.packages \|\| \{\}\)\.length <= 50/);
@@ -21,7 +23,9 @@ test('package scripts maken audit en CycloneDX-SBOM reproduceerbaar', () => {
   assert.match(release, /npm run audit:dependencies/);
   assert.match(release, /npm run sbom/);
   assert.match(ci, /npm run security:release/);
-  assert.match(release, /npm-audit\.json/);
+  assert.match(release, /npm-audit-production\.json/);
+  assert.match(release, /npm-audit-development\.json/);
+  assert.match(release, /dependency-audit-summary\.json/);
   assert.match(release, /CycloneDX\.json/);
 });
 

@@ -109,7 +109,7 @@ test('propertyondersteuning geldt voor strokes en alleen tekst voor fontgrootte'
 test('annotatie plakken behoudt eigenschappen en voegt een offset toe', () => {
   const original = { id: 'a', type: 'line', x1: 10, y1: 20, x2: 50, y2: 60, width: 11, color: '#123456' };
   const pasted = duplicateAnnotation(original, 16, 16, 'b');
-  assert.deepEqual(pasted, { id: 'b', type: 'line', x1: 26, y1: 36, x2: 66, y2: 76, width: 11, color: '#123456' });
+  assert.deepEqual(pasted, { id: 'b', type: 'line', x1: 26, y1: 36, x2: 66, y2: 76, width: 11, color: '#123456', connections:{start:null,end:null}, connectionStyle:'straight' });
 });
 
 test('stapnummer schaalt badge en font proportioneel', () => {

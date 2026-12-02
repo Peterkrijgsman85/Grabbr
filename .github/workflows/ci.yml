@@ -32,5 +32,12 @@ jobs:
         run: npm test
       - name: Run static checks
         run: npm run check
-      - name: Dependency audit and CycloneDX SBOM validation
+      - name: Production/runtime gate, development review and CycloneDX SBOM
         run: npm run security:release
+      - name: Upload dependency evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dependency-evidence-${{ github.run_id }}
+          path: release-evidence/*
+          if-no-files-found: error

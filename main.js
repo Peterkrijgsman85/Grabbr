@@ -14,6 +14,7 @@ const { DEFAULT_ANNOTATION_SETTINGS, normalizeAnnotationSettings } = require('./
 const { buildTrayTemplate } = require('./src/tray-menu.js');
 const { loadRecentScreenshot } = require('./src/recent-screenshot.js');
 const { WindowLifecyclePolicy } = require('./src/window-lifecycle.js');
+const { OPEN_INTENTS, normalizeOpenIntent, shouldResetToHome } = require('./src/open-intent.js');
 const { migrateSettings } = require('./src/settings-schema.js');
 const { normalizePersonalPresets } = require('./src/color-presets.js');
 const { filenameFromPattern, filenameForAttempt } = require('./src/filename-pattern.js');
@@ -26,7 +27,7 @@ const { extractAndCopyText } = require('./src/ocr-service.js');
 const { writeTextToSystemClipboard } = require('./src/system-text-clipboard.js');
 const { completeOcrSelection } = require('./src/ocr-flow-controller.js');
 const { showNativeNotification } = require('./src/native-notification.js');
-const { acquireSingleInstance, focusWindow } = require('./src/single-instance.js');
+const { acquireSingleInstance } = require('./src/single-instance.js');
 const { ShortcutManager } = require('./src/shortcut-manager.js');
 const { CaptureActionDispatcher } = require('./src/capture-action-dispatcher.js');
 const { HistoryStore } = require('./src/history-store.js');
@@ -59,7 +60,7 @@ let startup = { openAtLogin: false };
 let annotation = { ...DEFAULT_ANNOTATION_SETTINGS };
 let general = { hideGrabbrDuringCapture: true, recentScreenshotsExpanded: false, newScreenshotInNewWindow: true, lastCaptureMode: 'region' };
 let captureSettings = { windowShadow: true };
-let editorSettings = { strokeWidth: 7, fontSize: 28, stepSize: 44, blurRadius: 14, pixelBlockSize: 12, annotationShadow: false, arrowStyle: 'modern', colorPresets: [] };
+let editorSettings = { strokeWidth: 7, fontSize: 28, stepSize: 44, blurRadius: 14, pixelBlockSize: 12, annotationShadow: false, arrowStyle: 'modern', connectionStyle: 'auto', snapping: true, colorPresets: [] };
 let recent = { lastSavedPath: null };
 let updates = { automatic: true, lastCheckedAt: null, includePrereleases: false };
 let updateStatus = { state: 'idle', message: 'Nog niet gecontroleerd.' };
@@ -107,7 +108,7 @@ async function loadSettings() {
     storage = { autoSave: true, directory: defaultDirectory };
     startup = { openAtLogin: false };
     annotation = { ...DEFAULT_ANNOTATION_SETTINGS };
-    general={startup:false,afterCopy:'copy',hideGrabbrDuringCapture:true,recentScreenshotsExpanded:false,newScreenshotInNewWindow:true,lastCaptureMode:'region'}; captureSettings={windowShadow:true}; editorSettings={strokeWidth:7,fontSize:28,stepSize:44,blurRadius:14,pixelBlockSize:12,annotationShadow:false,arrowStyle:'modern',colorPresets:[]}; updates={automatic:true,lastCheckedAt:null,includePrereleases:false};
+    general={startup:false,afterCopy:'copy',hideGrabbrDuringCapture:true,recentScreenshotsExpanded:false,newScreenshotInNewWindow:true,lastCaptureMode:'region'}; captureSettings={windowShadow:true}; editorSettings={strokeWidth:7,fontSize:28,stepSize:44,blurRadius:14,pixelBlockSize:12,annotationShadow:false,arrowStyle:'modern',connectionStyle:'auto',snapping:true,colorPresets:[]}; updates={automatic:true,lastCheckedAt:null,includePrereleases:false};
     recent = { lastSavedPath: null };
   }
   await fs.mkdir(storage.directory, { recursive: true }).catch(() => {});
@@ -294,7 +295,9 @@ function createWindow({ startHidden = false } = {}) {
   win.on('close', event => {
     if (!app.isQuitting && tray) {
       event.preventDefault();
-      win.hide();
+      if(annotationWindows.has(win)&&!win.__grabbrAutosaveFlushed){
+        requestAnnotationFlush(win).then(result=>{if(result.ok&&!win.isDestroyed()){win.__grabbrAutosaveFlushed=true;win.hide();}});
+      }else win.hide();
     }
   });
   win.on('focus', () => { if (annotationWindows.has(windowId)) lastActiveAnnotationWindow = win; });
@@ -326,6 +329,7 @@ function annotationPayload(payload) {
     capturedAt:payload.capturedAt||null,
     captureType:payload.captureType||null,
     historyMode:payload.historyMode||'new',
+    openIntent:normalizeOpenIntent(payload.openIntent||(payload.projectPath?OPEN_INTENTS.PROJECT:payload.historyMode==='existing'?OPEN_INTENTS.HISTORY:OPEN_INTENTS.CAPTURE)),
     idMigration:payload.idMigration||null
   };
 }
@@ -344,6 +348,10 @@ function createAnnotationWindow(payload) {
   win.once('ready-to-show', () => { win.show(); win.focus(); });
   win.on('focus', () => { lastActiveAnnotationWindow = win; });
   win.on('close', event => {
+    if(!annotationWindows.has(win)){
+      if(!app.isQuitting&&tray){event.preventDefault();win.hide();}
+      return;
+    }
     if (app.isQuitting || win.__grabbrAutosaveFlushed) return;
     event.preventDefault();
     requestAnnotationFlush(win).then(result => { if (result.ok && !win.isDestroyed()) { win.__grabbrAutosaveFlushed = true; win.close(); } });
@@ -353,6 +361,7 @@ function createAnnotationWindow(payload) {
     annotationPayloads.delete(webContentsId);
     annotationWindows.remove(windowId);
     if (lastActiveAnnotationWindow === win) lastActiveAnnotationWindow = null;
+    if(mainWindow===win)mainWindow=null;
   });
   return win;
 }
@@ -414,9 +423,44 @@ function ensureMainWindow() {
   return mainWindow;
 }
 
+function visibleGrabbrWindow(){
+  const focused=BrowserWindow.getFocusedWindow();
+  if(focused&&!focused.isDestroyed()&&focused.isVisible()&&(focused===mainWindow||focused===settingsWindow||annotationWindows.has(focused)))return focused;
+  return [mainWindow,settingsWindow,...annotationWindows.values()].find(win=>win&&!win.isDestroyed()&&win.isVisible())||null;
+}
+
+async function resetWindowToHome(win){
+  if(!win||win.isDestroyed())return{ok:false,reason:'Geen bruikbaar Grabbr-venster.'};
+  if(annotationWindows.has(win)){
+    const flushed=await requestAnnotationFlush(win);
+    if(!flushed.ok)return{ok:false,reason:flushed.reason||'De actuele projectstatus kon niet worden opgeslagen.'};
+  }
+  const webContentsId=win.webContents.id;
+  annotationWindows.remove(win.id);annotationPayloads.delete(webContentsId);rendererReadyWindows.delete(webContentsId);
+  if(lastActiveAnnotationWindow===win)lastActiveAnnotationWindow=null;
+  if(mainWindow&&mainWindow!==win&&!mainWindow.isDestroyed()&&!mainWindow.isVisible())mainWindow.destroy();
+  mainWindow=win;win.__grabbrAutosaveFlushed=true;win.setTitle('Grabbr');
+  await win.loadFile(path.join(__dirname,'src','index.html'),{query:{mode:'home'}});
+  if(!win.isDestroyed()){win.show();win.focus();}
+  return{ok:true,intent:OPEN_INTENTS.HOME,windowId:win.id,reused:true,historyCreated:false};
+}
+
+async function openGrabbrHome({source='menu',onlyWhenNoVisible=false}={}){
+  if(regionContext||overlayWindows.size)return{ok:false,reason:'capture-active'};
+  const visible=visibleGrabbrWindow();
+  if(onlyWhenNoVisible&&visible){visible.show();visible.focus();return{ok:true,preserved:true,windowId:visible.id};}
+  if(!shouldResetToHome({intent:OPEN_INTENTS.HOME,source,hasVisibleWindow:Boolean(visible)}))return{ok:true,preserved:true,windowId:visible?.id||null};
+  let target=mainWindow&&!mainWindow.isDestroyed()?mainWindow:null;
+  if(!target&&general.newScreenshotInNewWindow===false)target=annotationWindows.values().find(win=>win&&!win.isDestroyed())||null;
+  if(!target){const created=createWindow();return{ok:true,intent:OPEN_INTENTS.HOME,windowId:created.id,reused:false,historyCreated:false};}
+  if(annotationWindows.has(target)||annotationPayloads.has(target.webContents.id))return resetWindowToHome(target);
+  target.show();target.focus();return{ok:true,intent:OPEN_INTENTS.HOME,windowId:target.id,reused:true,historyCreated:false};
+}
+
 function handleAppActivate() {
-  if (regionContext || overlayWindows.size) return false;
-  return lifecyclePolicy.activateMainWindow(mainWindow,ensureMainWindow);
+  if(!lifecyclePolicy.shouldHandleActivate() || regionContext || overlayWindows.size)return false;
+  openGrabbrHome({source:'activate',onlyWhenNoVisible:true}).catch(error=>console.error('Grabbr openen mislukt:',error));
+  return true;
 }
 
 function activeGrabbrWindow() {
@@ -558,7 +602,7 @@ function refreshTrayMenu(){
     captureOcr: () => showCapture('ocr'),
     openLastScreenshot: () => openLastScreenshot(),
     openSettings:()=>openSettingsWindow(),
-    openApp: () => { ensureMainWindow().show(); mainWindow.focus(); },
+    openApp: () => { openGrabbrHome({source:'tray'}).catch(error=>console.error('Grabbr openen mislukt:',error)); },
     quit: () => { app.isQuitting = true; app.quit(); }
   },{shortcuts,icons:trayMenuIcons()})));
 }
@@ -592,7 +636,7 @@ async function openLastScreenshot() {
   try {
     const image = nativeImage.createFromBuffer(loaded.bytes);
     if (image.isEmpty()) throw new Error('Het bestand bevat geen leesbare afbeelding.');
-    await openAnnotationPayload({ dataUrl: image.toDataURL(), name: path.basename(filePath), shadow: false, autoSaveBaseName: path.basename(filePath), skipAutoSave: true, historyMode: 'none' });
+    await openAnnotationPayload({ dataUrl: image.toDataURL(), name: path.basename(filePath), shadow: false, autoSaveBaseName: path.basename(filePath), skipAutoSave: true, historyMode: 'none', openIntent:OPEN_INTENTS.LAST_SCREENSHOT });
     return { ok: true, filePath };
   } catch (error) {
     await showLastScreenshotMessage(`De laatste screenshot kon niet worden geopend: ${error.message}`);
@@ -671,7 +715,7 @@ async function openProjectFile(filePath, options = {}) {
     const resolved=path.resolve(filePath);if(path.extname(resolved).toLowerCase()!=='.grabbr')throw new Error('Kies een .grabbr-projectbestand.');
     const project=decodeProject(await fs.readFile(resolved));
     const historyItem=options.historyItem||null;
-    const opened=await openAnnotationPayload({dataUrl:project.currentDataUrl,originalDataUrl:project.sourceDataUrl,scene:project.scene,name:historyItem?.name||project.manifest.name||path.basename(resolved,'.grabbr'),shadow:project.scene.shadow?.enabled===true,coordinateSpace:project.scene.coordinateSpace,projectPath:resolved,skipAutoSave:true,captureType:historyItem?.captureType||'project',historyId:historyItem?.id||null,capturedAt:historyItem?.capturedAt||null,historyMode:historyItem?'existing':'none',idMigration:project.idMigration},options.requester||null);
+    const opened=await openAnnotationPayload({dataUrl:project.currentDataUrl,originalDataUrl:project.sourceDataUrl,scene:project.scene,name:historyItem?.name||project.manifest.name||path.basename(resolved,'.grabbr'),shadow:project.scene.shadow?.enabled===true,coordinateSpace:project.scene.coordinateSpace,projectPath:resolved,skipAutoSave:true,captureType:historyItem?.captureType||'project',historyId:historyItem?.id||null,capturedAt:historyItem?.capturedAt||null,historyMode:historyItem?'existing':'none',openIntent:historyItem?OPEN_INTENTS.HISTORY:OPEN_INTENTS.PROJECT,idMigration:project.idMigration},options.requester||null);
     return {ok:true,filePath:resolved,...opened};
   } catch(error) { await showLastScreenshotMessage(`Het Grabbr-project kon niet worden geopend: ${error.message}`);return{ok:false,reason:error.message}; }
 }
@@ -684,7 +728,7 @@ async function uniqueProjectPath(preferredBasePath,name) {
 
 async function atomicWriteFile(filePath,bytes){await fs.mkdir(path.dirname(filePath),{recursive:true});const temp=`${filePath}.${process.pid}.${Date.now()}.tmp`;await fs.writeFile(temp,bytes);try{await fs.rename(temp,filePath);}catch(error){await fs.rm(temp,{force:true}).catch(()=>{});throw error;}}
 
-function focusOrOpenSecondInstance(details){if(!runtimeReady){deferredSecondInstance=details;return;}if(details.projectPath){openProjectFile(details.projectPath);return;}focusWindow(ensureMainWindow());}
+function focusOrOpenSecondInstance(details){if(!runtimeReady){deferredSecondInstance=details;return;}if(details.projectPath){openProjectFile(details.projectPath);return;}openGrabbrHome({source:'app-reopen',onlyWhenNoVisible:true}).catch(error=>console.error('Grabbr heropenen mislukt:',error));}
 const instanceController=acquireSingleInstance(app,focusOrOpenSecondInstance);
 app.on('open-file',(event,filePath)=>{event.preventDefault();if(!app.isReady())pendingProjectFiles.push(filePath);else openProjectFile(filePath);});
 
@@ -695,6 +739,7 @@ if (instanceController.acquired) app.whenReady().then(async () => {
   const loginOptions=isSupportedPlatform(process.platform)?loginItemOptions(process.platform,process.execPath,startup.openAtLogin):null;
   const launchState=isSupportedPlatform(process.platform)?(process.platform==='win32'?app.getLoginItemSettings({path:loginOptions.path,args:loginOptions.args}):app.getLoginItemSettings()):{};
   const startHidden=shouldStartHidden(process.platform,process.argv,launchState,startup.openAtLogin);
+  if(startHidden)lifecyclePolicy.markBackgroundStart();
   const startupResult = applyStartupPreference(startup.openAtLogin);
   if (!startupResult.ok && startup.openAtLogin) console.warn(startupResult.reason);
   if (isMac) app.dock?.setIcon(path.join(__dirname, 'assets', 'icon.png'));
@@ -920,7 +965,7 @@ ipcMain.handle('history:list',async()=>{
   if(!historyStore)return[];const items=await historyStore.listWithAvailability();const output=[];for(const item of items){let previewDataUrl=null;if(item.available.preview)try{previewDataUrl=bufferToDataUrl(await fs.readFile(item.previewPath),'image/png');}catch{}output.push({...item,previewDataUrl});}return output;
 });
 ipcMain.handle('history:open',async(event,id)=>{
-  const requester=BrowserWindow.fromWebContents(event.sender);const item=historyStore?.get(id);if(!item)return{ok:false,reason:'History-item bestaat niet meer.'};const flushed=await flushBeforeHistoryOpen(id,requester);if(!flushed.ok)return flushed;if(flushed.noOp)return flushed;const available=await historyStore.availability(item);if(available.project)return openProjectFile(item.projectPath,{historyItem:item,requester});if(!available.source)return{ok:false,reason:'De bronafbeelding en het projectbestand ontbreken.'};try{const image=nativeImage.createFromBuffer(await fs.readFile(item.sourcePath));if(image.isEmpty())throw new Error('Onleesbare bronafbeelding.');return openAnnotationPayload({dataUrl:image.toDataURL(),name:item.name,shadow:false,skipAutoSave:true,historyId:item.id,capturedAt:item.capturedAt,captureType:item.captureType,historyMode:'existing'},requester);}catch(error){return{ok:false,reason:error.message};}
+  const requester=BrowserWindow.fromWebContents(event.sender);const item=historyStore?.get(id);if(!item)return{ok:false,reason:'History-item bestaat niet meer.'};const flushed=await flushBeforeHistoryOpen(id,requester);if(!flushed.ok)return flushed;if(flushed.noOp)return flushed;const available=await historyStore.availability(item);if(available.project)return openProjectFile(item.projectPath,{historyItem:item,requester});if(!available.source)return{ok:false,reason:'De bronafbeelding en het projectbestand ontbreken.'};try{const image=nativeImage.createFromBuffer(await fs.readFile(item.sourcePath));if(image.isEmpty())throw new Error('Onleesbare bronafbeelding.');return openAnnotationPayload({dataUrl:image.toDataURL(),name:item.name,shadow:false,skipAutoSave:true,historyId:item.id,capturedAt:item.capturedAt,captureType:item.captureType,historyMode:'existing',openIntent:OPEN_INTENTS.HISTORY},requester);}catch(error){return{ok:false,reason:error.message};}
 });
 ipcMain.handle('history:show',async(_event,id)=>{const item=historyStore?.get(id);if(!item)return{ok:false,reason:'History-item bestaat niet meer.'};const available=await historyStore.availability(item);const filePath=available.project?item.projectPath:available.export?item.exportPath:available.source?item.sourcePath:null;if(!filePath)return{ok:false,reason:'Er is geen bestaand bestand om te tonen.'};shell.showItemInFolder(filePath);return{ok:true};});
 ipcMain.handle('history:copy',async(_event,id)=>{const item=historyStore?.get(id);if(!item)return{ok:false,reason:'History-item bestaat niet meer.'};const available=await historyStore.availability(item);const filePath=available.export?item.exportPath:available.source?item.sourcePath:null;if(!filePath)return{ok:false,reason:'De afbeelding ontbreekt.'};try{const image=nativeImage.createFromBuffer(await fs.readFile(filePath));if(image.isEmpty())throw new Error('De afbeelding is onleesbaar.');return writePngToSystemClipboard(image.toPNG(),{electronClipboard,nativeImage,platform:process.platform,electronVersion:process.versions.electron||null,nodeVersion:process.versions.node||null,afterCopy:'copy'});}catch(error){return{ok:false,reason:error.message};}});

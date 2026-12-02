@@ -33,14 +33,15 @@ function run() {
 const WINDOWS_OCR_POWERSHELL = String.raw`
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
-$null = [Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime]
-$null = [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType=WindowsRuntime]
+$null = [Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Storage.Streams, ContentType=WindowsRuntime]
+$null = [Windows.Storage.Streams.DataWriter, Windows.Storage.Streams, ContentType=WindowsRuntime]
 $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Foundation, ContentType=WindowsRuntime]
 $null = [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Foundation, ContentType=WindowsRuntime]
 $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime]
 $null = [Windows.Media.Ocr.OcrResult, Windows.Foundation, ContentType=WindowsRuntime]
 function Await($operation, [Type]$resultType) {
-  $method = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetParameters().Count -eq 1 } | Select-Object -First 1
+  $method = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetGenericArguments().Count -eq 1 -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' } | Select-Object -First 1
+  if ($null -eq $method) { throw 'Windows Runtime AsTask bridge ontbreekt.' }
   $task = $method.MakeGenericMethod($resultType).Invoke($null, @($operation))
   $task.Wait()
   return $task.Result
@@ -48,11 +49,17 @@ function Await($operation, [Type]$resultType) {
 $encoded = [Console]::In.ReadToEnd().Trim()
 if ([string]::IsNullOrWhiteSpace($encoded)) { throw 'Geen afbeeldingsdata ontvangen.' }
 $bytes = [Convert]::FromBase64String($encoded)
-$temp = [IO.Path]::Combine([IO.Path]::GetTempPath(), ('grabbr-ocr-' + [Guid]::NewGuid().ToString('N') + '.png'))
+$stream = $null
+$writer = $null
+$bitmap = $null
 try {
-  [IO.File]::WriteAllBytes($temp, $bytes)
-  $storageFile = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($temp)) ([Windows.Storage.StorageFile])
-  $stream = Await ($storageFile.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
+  $stream = New-Object -TypeName Windows.Storage.Streams.InMemoryRandomAccessStream
+  $writer = New-Object -TypeName Windows.Storage.Streams.DataWriter -ArgumentList $stream
+  $writer.WriteBytes($bytes)
+  [void](Await ($writer.StoreAsync()) ([UInt32]))
+  [void]$writer.DetachStream()
+  $writer.Dispose(); $writer = $null
+  $stream.Seek(0)
   $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
   $bitmap = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
   $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
@@ -60,10 +67,11 @@ try {
   $result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
   $textBytes = [Text.Encoding]::UTF8.GetBytes([string]$result.Text)
   [Console]::Out.WriteLine((@{ ok = $true; textBase64 = [Convert]::ToBase64String($textBytes) } | ConvertTo-Json -Compress))
-  $bitmap.Dispose(); $stream.Dispose()
 } finally {
-  Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
-}`;
+  if ($null -ne $writer) { $writer.Dispose() }
+  if ($null -ne $bitmap) { $bitmap.Dispose() }
+  if ($null -ne $stream) { $stream.Dispose() }
+}`
 
 function encodedPowerShell(script) {
   return Buffer.from(script, 'utf16le').toString('base64');

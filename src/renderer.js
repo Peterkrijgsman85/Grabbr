@@ -45,6 +45,7 @@
     },
     onDiagnostic: (event, details) => devDiagnostic(event,details),
     onTextRequest: (_point, callback) => openTextDialog(callback),
+    onTextEditRequest: item => openTextDialog(text=>engine.updateTextById(item.id,text)||true,item.text),
     onCropChange: valid => { $('#cropActions').classList.remove('hidden'); $('#applyCrop').disabled = !valid; },
     onBaseChanged: () => { applyZoom(); updateDocumentInfo(); showToast('Screenshot bijgesneden'); }
   });
@@ -56,6 +57,7 @@
     document.body.classList.add(`platform-${appInfo.platform}`);
     document.body.dataset.windowMode = windowMode;
     engine.configureDefaults(appInfo.editor||{});
+    GrabbrDropdown.enhanceAll(document);
     bindUI();
     initializeStandardColorSwatches();
     lastCaptureMode=normalizeCaptureMode(appInfo.general?.lastCaptureMode);
@@ -66,6 +68,8 @@
     renderPersonalColorPresets();
     syncInspectorControls();
     $('#arrowStyle').value=appInfo.editor?.arrowStyle==='classic'?'classic':'modern';
+    $('#connectionStyle').value=GrabbrConnectorGeometry.normalizeConnectionStyle(appInfo.editor?.connectionStyle,'auto');
+    GrabbrDropdown.syncAll();
     updateHistoryUI();
     window.grabbr.onOpenCapture(mode => openCapture(mode));
     window.grabbr.onCaptureError(message => showToast(message, true));
@@ -153,6 +157,8 @@
     $('#pixelBlockSize').addEventListener('change',()=>commitObscureIntensity('pixelate'));
     $('#annotationShadow').addEventListener('change',e=>{const value=e.currentTarget.checked===true,item=engine.getSelectedAnnotation();if(GrabbrModel.supportsAnnotationShadow(item))engine.applySelectedProperties({annotationShadow:value},true);else engine.setStyle({annotationShadow:value});});
     $('#arrowStyle').addEventListener('change',e=>{engine.setStyle({arrowStyle:e.target.value});engine.applySelectedProperties({arrowStyle:e.target.value},true);});
+    $('#connectionStyle').addEventListener('change',e=>{engine.setStyle({connectionStyle:e.target.value});engine.applySelectedProperties({connectionStyle:e.target.value},true);});
+    $('#resetAutomaticCurve').addEventListener('click',()=>{engine.setStyle({connectionStyle:'auto'});if(!engine.resetSelectedAutomaticCurve(true))$('#connectionStyle').value='auto';});
     bindManualNumeric('stroke',1,200,value=>{engine.setStyle({width:value});engine.applySelectedProperties({width:value},true);});
     bindManualNumeric('font',1,200,value=>{engine.setStyle({fontSize:value});engine.applySelectedProperties({fontSize:value},true);});
     bindManualNumeric('step',1,200,value=>{engine.setStyle({stepSize:value});engine.applySelectedProperties({stepSize:value},true);});
@@ -498,7 +504,7 @@
     const item=currentSelectionItem,context=item||{type:engine.tool},profile=GrabbrModel.propertyProfile(context),style=engine.styleSnapshot();
     $('#selectionPanel').classList.toggle('hidden',!item);
     $('#editSelectedText').classList.toggle('hidden',item?.type!=='text');
-    setPropertyControl('colorControlRow',profile.color);setPropertyControl('strokeControlRow',profile.strokeWidth);setPropertyControl('fontControlRow',profile.fontSize);setPropertyControl('stepControlRow',profile.stepSize);setPropertyControl('blurIntensityRow',profile.blurRadius);setPropertyControl('pixelIntensityRow',profile.pixelBlockSize);setPropertyControl('arrowStyleRow',profile.arrowStyle);setPropertyControl('annotationShadowRow',profile.annotationShadow);
+    setPropertyControl('colorControlRow',profile.color);setPropertyControl('strokeControlRow',profile.strokeWidth);setPropertyControl('fontControlRow',profile.fontSize);setPropertyControl('stepControlRow',profile.stepSize);setPropertyControl('blurIntensityRow',profile.blurRadius);setPropertyControl('pixelIntensityRow',profile.pixelBlockSize);setPropertyControl('arrowStyleRow',profile.arrowStyle);setPropertyControl('connectionStyleRow',profile.connectionStyle);setPropertyControl('annotationShadowRow',profile.annotationShadow);
     if(profile.color){const color=item?.color||style.color;$('#customColor').value=color;$$('[data-color]').forEach(button=>button.classList.toggle('active',button.dataset.color.toLowerCase()===color.toLowerCase()));$('#deleteColorPreset').disabled=selectedPersonalPresetIndex===null;}
     if(profile.strokeWidth)setNumericDisplay('stroke',item?.width||style.width);
     if(profile.fontSize)setNumericDisplay('font',item?.fontSize||style.fontSize);
@@ -506,7 +512,9 @@
     if(profile.blurRadius)setNumericDisplay('blur',item?.blurRadius||style.blurRadius);
     if(profile.pixelBlockSize)setNumericDisplay('pixel',item?.pixelBlockSize||style.pixelBlockSize);
     if(profile.arrowStyle)$('#arrowStyle').value=GrabbrArrowStyle.normalizeArrowStyle(item?.arrowStyle||style.arrowStyle,item?.arrowHead);
+    if(profile.connectionStyle){const connectionStyle=GrabbrConnectorGeometry.normalizeConnectionStyle(item?.connectionStyle||style.connectionStyle,'auto');$('#connectionStyle').value=connectionStyle;$('#resetAutomaticCurve').disabled=!item||connectionStyle==='auto';}
     if(profile.annotationShadow)$('#annotationShadow').checked=item?item.annotationShadow===true:style.annotationShadow===true;
+    GrabbrDropdown.syncAll();
   }
 
   function setZoom(value) {
@@ -680,11 +688,14 @@
     $('#outputFormat').value=editingStorage.format==='jpeg'?'jpeg':'png';$('#jpegQuality').value=editingStorage.jpegQuality||90;$('#jpegQualityValue').textContent=`${$('#jpegQuality').value}%`;
     $('#defaultStrokeWidth')._showValue?.(editingEditor.strokeWidth||7);$('#defaultFontSize')._showValue?.(editingEditor.fontSize||28);$('#defaultStepSize')._showValue?.(editingEditor.stepSize||44);$('#defaultBlurRadius')._showValue?.(editingEditor.blurRadius||14);$('#defaultPixelBlockSize')._showValue?.(editingEditor.pixelBlockSize||12);$('#defaultAnnotationShadow').checked=editingEditor.annotationShadow===true;
     $('#defaultArrowStyle').value=editingEditor.arrowStyle==='classic'?'classic':'modern';
+    $('#defaultConnectionStyle').value=GrabbrConnectorGeometry.normalizeConnectionStyle(editingEditor.connectionStyle,'auto');
+    $('#snappingEnabled').checked=editingEditor.snapping!==false;
     $('#automaticUpdateCheck').checked=appInfo.updates?.automatic!==false;
     const version=appInfo.version||'';$('#currentVersion').textContent=version;$('#aboutVersion').textContent=version;
     $('#aboutPlatform').textContent=formatPlatform(appInfo.platform);$('#aboutArchitecture').textContent=formatArchitecture(appInfo.architecture);
     $('#viewGitHub').classList.toggle('hidden',!appInfo.githubRepository);renderUpdateStatus();
     updateOutputControls();updateFilenamePreview();showSettingsPanel('general');
+    GrabbrDropdown.syncAll();
   }
   function showSettingsPanel(name){$$('.settings-nav button').forEach(b=>b.classList.toggle('active',b.dataset.settingsTarget===name));$$('.settings-panel').forEach(p=>p.classList.toggle('active',p.dataset.settingsPanel===name));}
   function updateOutputControls(){$('#jpegQualityRow').classList.toggle('hidden',$('#outputFormat').value!=='jpeg');updateFilenamePreview();}
@@ -746,7 +757,7 @@
       general:{startup:$('#startupEnabled').checked,afterCopy:$('#afterCopy').value,hideGrabbrDuringCapture:$('#hideGrabbrDuringCapture').checked,recentScreenshotsExpanded:appInfo.general?.recentScreenshotsExpanded===true,newScreenshotInNewWindow:$('#newScreenshotInNewWindow').checked,lastCaptureMode},
       capture:{windowShadow:$('#captureShadowEnabled').checked},
       storage:{autoSave:$('#autoSaveEnabled').checked,directory:$('#storageDirectory').value,filenamePattern:$('#filenamePattern').value,format:$('#outputFormat').value,jpegQuality:Number($('#jpegQuality').value)},
-      editor:{strokeWidth:Number($('#defaultStrokeValue').dataset.value),fontSize:Number($('#defaultFontValue').dataset.value),stepSize:Number($('#defaultStepValue').dataset.value),blurRadius:Number($('#defaultBlurValue').dataset.value),pixelBlockSize:Number($('#defaultPixelValue').dataset.value),annotationShadow:$('#defaultAnnotationShadow').checked,arrowStyle:$('#defaultArrowStyle').value,colorPresets:personalColorPresets()},
+      editor:{strokeWidth:Number($('#defaultStrokeValue').dataset.value),fontSize:Number($('#defaultFontValue').dataset.value),stepSize:Number($('#defaultStepValue').dataset.value),blurRadius:Number($('#defaultBlurValue').dataset.value),pixelBlockSize:Number($('#defaultPixelValue').dataset.value),annotationShadow:$('#defaultAnnotationShadow').checked,arrowStyle:$('#defaultArrowStyle').value,connectionStyle:$('#defaultConnectionStyle').value,snapping:$('#snappingEnabled').checked,colorPresets:personalColorPresets()},
       updates:{automatic:$('#automaticUpdateCheck').checked,lastCheckedAt:appInfo.updates?.lastCheckedAt||null,includePrereleases:false},
       recent:appInfo.recent||{}
     };
@@ -814,7 +825,7 @@
     if (mod && key === 'v' && internalAnnotationClipboard) {
       event.preventDefault();
       if (engine.pasteAnnotation(internalAnnotationClipboard, pasteOffset)) {
-        pasteOffset = Math.min(96, pasteOffset + 8);
+        pasteOffset = Math.min(128, pasteOffset + 16);
         showToast('Annotatie geplakt');
       }
       return;

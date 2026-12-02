@@ -80,6 +80,7 @@ test('sluiten-na-kopiëren wordt uitsluitend na bevestigd succes teruggegeven', 
 });
 
 test('capability detection rapporteert runtime en native fallback', () => {
-  const result = detectClipboardCapabilities({ electronClipboard: undefined, nativeImage: {}, platform: 'win32', electronVersion: '45.4.1', nodeVersion: '24.22.3' });
-  assert.deepEqual(result, { runtime: { electron: '45.4.1', node: '24.22.3', platform: 'win32' }, electronMain: false, nativeFallback: true });
+  const electronVersion = require('../package.json').devDependencies.electron;
+  const result = detectClipboardCapabilities({ electronClipboard: undefined, nativeImage: {}, platform: 'win32', electronVersion, nodeVersion: '24.22.3' });
+  assert.deepEqual(result, { runtime: { electron: electronVersion, node: '24.22.3', platform: 'win32' }, electronMain: false, nativeFallback: true });
 });

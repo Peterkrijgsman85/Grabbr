@@ -1,24 +1,30 @@
 # Distributiebuilds maken
 
-## Bronvalidatie voor 0.7.10
+## Bronvalidatie voor 0.8.0 final
 
 De eenvoudigste route is dubbelklikken op de helper voor het lokale platform:
 
 - macOS: `generate-lockfile-macos.command`
 - Windows: `generate-lockfile-windows.bat`
 
-Beide helpers werken vanuit hun eigen scriptlocatie, controleren Node.js en npm, genereren de volledige lockfile, verwijderen uitsluitend de lokale `node_modules`, voeren een schone `npm ci` uit en draaien daarna tests, statische controles, dependency-audit en CycloneDX-SBOM. Ze tonen duidelijk `SUCCESS` of `FAILED`, laten de uitvoer leesbaar open en verwijderen `package-lock.json` niet.
+Beide helpers werken vanuit hun eigen scriptlocatie, controleren Node.js en npm, genereren de volledige lockfile, proberen eerst een niet-geforceerde package-lock-only auditfix, verwijderen de lokale `node_modules`, voeren een schone `npm ci` uit en draaien daarna tests, statische controles, gescheiden production/development-audits en CycloneDX-SBOM. Pas nadat **alle** gates slagen, verwijderen ze automatisch `node_modules/` plus uitsluitend tijdens die run nieuw ontstane outputmappen zoals `smoke-results/`, `release-test/`, `release-development/`, `local-macos-build/`, `release/` en `dist/`. Een gelijknamige optionele buildmap die al vóór de run bestond, blijft behouden.
+
+De helper toont exact welke mappen zijn verwijderd en eindigt met **De bronmap is klaar voor GitHub-upload**. Bij een fout wordt deze succescleanup niet aangeroepen. Bij succes wordt `release-evidence/` eveneens behouden voor review en door `.gitignore` buiten GitHub gehouden. `package-lock.json`, source, tests, scripts, documentatie en configuratie worden nooit door de cleanup verwijderd.
 
 De equivalente handmatige macOS-route is:
 
 ```bash
 npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+npm run audit:fix:safe
 rm -rf node_modules
 npm ci --ignore-scripts --no-audit --no-fund
 npm test
 npm run check
 npm run security:release
+rm -rf node_modules  # bewaar release-evidence voor review
 ```
+
+De laatste regel hoort alleen na een volledig succesvolle handmatige run te worden uitgevoerd. Gebruik bij voorkeur de platformhelper: die bewaakt de volgorde en ruimt optionele output alleen op wanneer die aantoonbaar door dezelfde run is aangemaakt.
 
 De validatiehelpers bouwen zelf geen `.app`, `.exe`, MSI of MSIX. De aparte lokale macOS-developmenthelper hieronder bouwt uitsluitend een unpacked test-`.app`; `npm run dist:*` blijft voor de officiële platformrelease.
 
