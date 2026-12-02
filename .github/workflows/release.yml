@@ -49,9 +49,11 @@ jobs:
         run: npm test
       - name: Static checks
         run: npm run check
-      - name: Dependency audit (high/critical gate)
+      - name: Production/runtime gate and reviewed development/build audit
         env:
-          AUDIT_OUTPUT: release-evidence/Grabbr-${{ steps.version.outputs.version }}-npm-audit.json
+          PRODUCTION_AUDIT_OUTPUT: release-evidence/Grabbr-${{ steps.version.outputs.version }}-npm-audit-production.json
+          DEVELOPMENT_AUDIT_OUTPUT: release-evidence/Grabbr-${{ steps.version.outputs.version }}-npm-audit-development.json
+          AUDIT_SUMMARY_OUTPUT: release-evidence/Grabbr-${{ steps.version.outputs.version }}-dependency-audit-summary.json
         run: npm run audit:dependencies
       - name: Generate and validate CycloneDX SBOM
         env:
@@ -210,7 +212,9 @@ jobs:
             "Grabbr-${VERSION}-macOS-arm64.dmg"
             "Grabbr-${VERSION}-Windows-x64-Setup.exe"
             "Grabbr-${VERSION}-Windows-x64-Portable.exe"
-            "Grabbr-${VERSION}-npm-audit.json"
+            "Grabbr-${VERSION}-npm-audit-production.json"
+            "Grabbr-${VERSION}-npm-audit-development.json"
+            "Grabbr-${VERSION}-dependency-audit-summary.json"
             "Grabbr-${VERSION}-CycloneDX.json"
           )
           for file in "${required[@]}"; do test -s "dist/$file" || { echo "Missing release artifact: $file"; exit 1; }; done
@@ -229,6 +233,8 @@ jobs:
             dist/Grabbr-${{ needs.test.outputs.version }}-macOS-arm64.dmg
             dist/Grabbr-${{ needs.test.outputs.version }}-Windows-x64-Setup.exe
             dist/Grabbr-${{ needs.test.outputs.version }}-Windows-x64-Portable.exe
-            dist/Grabbr-${{ needs.test.outputs.version }}-npm-audit.json
+            dist/Grabbr-${{ needs.test.outputs.version }}-npm-audit-production.json
+            dist/Grabbr-${{ needs.test.outputs.version }}-npm-audit-development.json
+            dist/Grabbr-${{ needs.test.outputs.version }}-dependency-audit-summary.json
             dist/Grabbr-${{ needs.test.outputs.version }}-CycloneDX.json
             dist/Grabbr-${{ needs.test.outputs.version }}-SHA256SUMS.txt
