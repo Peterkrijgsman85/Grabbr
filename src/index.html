@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Grabbr</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="titlebar">
+      <div class="brand"><img src="../assets/icon.svg" alt="" /><span>Grabbr</span></div>
+      <div id="captureSplit" class="capture-group capture-split">
+        <button id="capturePrimary" class="primary capture-primary" type="button" aria-label="Gebied vastleggen"><img id="capturePrimaryIcon" src="../assets/menu/region.png" alt="" /><span id="capturePrimaryLabel">Gebied vastleggen</span></button>
+        <button id="captureMenuToggle" class="primary capture-chevron" type="button" aria-label="Capturemenu openen" aria-haspopup="menu" aria-expanded="false" aria-controls="captureMenu"><svg class="capture-chevron-icon" aria-hidden="true" viewBox="0 0 12 8" focusable="false"><path d="M2 2l4 4 4-4" /></svg></button>
+        <div id="captureMenu" class="capture-menu hidden" role="menu" aria-label="Capturemodus">
+          <button type="button" role="menuitem" data-capture-mode="window"><img src="../assets/menu/window.png" alt="" /><span>Venster vastleggen</span><kbd data-hotkey="window"></kbd></button>
+          <button type="button" role="menuitem" data-capture-mode="region"><img src="../assets/menu/region.png" alt="" /><span>Gebied vastleggen</span><kbd data-hotkey="region"></kbd></button>
+          <button type="button" role="menuitem" data-capture-mode="screen"><img src="../assets/menu/screen.png" alt="" /><span>Scherm vastleggen</span><kbd data-hotkey="screen"></kbd></button>
+          <div class="capture-menu-separator" role="separator"></div>
+          <button type="button" role="menuitem" data-capture-mode="ocr"><img src="../assets/menu/ocr.png" alt="" /><span>OCR-tekst vastleggen</span><kbd data-hotkey="ocr"></kbd></button>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="undoBtn" class="history-icon-button" title="Ongedaan maken (Ctrl/Cmd+Z)" aria-label="Ongedaan maken" disabled><svg class="history-icon history-icon-undo" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.25 7.25H6.1m0 0 2.25-2.2M6.1 7.25l2.25 2.2M6.35 7.45c1.65-1.55 3.75-2.35 5.95-2.2 3.95.25 7 3.55 6.8 7.35-.2 3.7-3.35 6.6-7.15 6.6-2.65 0-5-1.35-6.3-3.45"/></svg></button>
+        <button id="redoBtn" class="history-icon-button" title="Opnieuw (Ctrl/Cmd+Shift+Z)" aria-label="Opnieuw" disabled><svg class="history-icon history-icon-redo" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.25 7.25H6.1m0 0 2.25-2.2M6.1 7.25l2.25 2.2M6.35 7.45c1.65-1.55 3.75-2.35 5.95-2.2 3.95.25 7 3.55 6.8 7.35-.2 3.7-3.35 6.6-7.15 6.6-2.65 0-5-1.35-6.3-3.45"/></svg></button>
+        <span class="separator"></span>
+        <button id="zoomOut" title="Uitzoomen">−</button>
+        <span id="zoomLabel">100%</span>
+        <button id="zoomIn" title="Inzoomen">＋</button>
+        <button id="fitBtn" title="Passend maken">Passend</button>
+        <span class="separator"></span>
+        <button id="helpBtn" class="topbar-icon-button topbar-icon-button-muted" type="button" title="Help bij Grabbr (F1)" aria-label="Help bij Grabbr"><svg class="topbar-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.25"/><path d="M9.85 9.45a2.35 2.35 0 0 1 4.55.8c0 1.65-2.4 1.9-2.4 3.45M12 16.75h.01"/></svg></button>
+        <button id="settingsBtn" class="topbar-icon-button topbar-icon-button-muted" type="button" title="Instellingen" aria-label="Instellingen"><svg class="topbar-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.09a2 2 0 0 1 1 1.74v.5a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z"/></svg></button>
+        <button id="copyBtn" class="topbar-icon-button topbar-icon-button-muted" type="button" title="Kopiëren" aria-label="Kopiëren" disabled><svg class="topbar-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="10.5" height="10.5" rx="2"/><path d="M15.5 8V6.5A2.5 2.5 0 0 0 13 4H6.5A2.5 2.5 0 0 0 4 6.5V13a2.5 2.5 0 0 0 2.5 2.5H8"/></svg></button>
+        <button id="saveBtn" class="primary topbar-icon-button topbar-icon-button-primary" type="button" title="Opslaan" aria-label="Opslaan" disabled><svg class="topbar-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10m0 0 3.5-3.5M12 14l-3.5-3.5"/><path d="M5 15.5v2A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5v-2"/></svg></button>
+      </div>
+    </header>
+
+    <main class="main-layout">
+      <aside class="toolbar" aria-label="Annotatiegereedschap">
+        <div class="tool-group-label">Bewerken</div>
+        <button class="tool active" data-tool="select" title="Selecteren en verplaatsen (V)"><span>↖</span><small>Selecteer</small></button>
+        <div class="tool-group-label">Tekenen</div>
+        <button class="tool" data-tool="arrow" title="Pijl (A)"><span>➜</span><small>Pijl</small></button>
+        <button class="tool" data-tool="rect" title="Rechthoek (R)"><span>▭</span><small>Kader</small></button>
+        <button class="tool" data-tool="ellipse" title="Ellips (E)"><span>◯</span><small>Ellips</small></button>
+        <button class="tool" data-tool="line" title="Lijn (L)"><span>╱</span><small>Lijn</small></button>
+        <button class="tool" data-tool="pen" title="Vrij tekenen (P)"><span>✎</span><small>Pen</small></button>
+        <button class="tool" data-tool="text" title="Tekst (T)"><span>T</span><small>Tekst</small></button>
+        <button class="tool" data-tool="step" title="Stapnummer (S)"><span>①</span><small>Stap</small></button>
+        <div class="tool-group-label">Verbergen</div>
+        <button class="tool" data-tool="blur" title="Vervagen (B)"><span>▦</span><small>Vervaag</small></button>
+        <button class="tool" data-tool="pixelate" title="Pixeleren (X)"><span>▩</span><small>Pixel</small></button>
+        <button class="tool" data-tool="redact" title="Permanent afdekken (D)"><span>▬</span><small>Redact</small></button>
+        <button class="tool" data-tool="crop" title="Bijsnijden (C)"><span>⌗</span><small>Snij bij</small></button>
+      </aside>
+
+      <section id="workspace" class="workspace">
+        <div id="emptyState" class="empty-state">
+          <img src="../assets/icon.svg" alt="Grabbr" />
+          <h1>Leg iets vast</h1>
+           <p>Gebruik een van je actuele sneltoetsen. Alles blijft op deze computer.</p>
+           <dl class="empty-hotkeys" aria-label="Sneltoetsen voor vastleggen">
+             <div><dt>Venster vastleggen</dt><dd><kbd id="emptyHotkeyWindow"></kbd></dd></div>
+             <div><dt>Gebied vastleggen</dt><dd><kbd id="emptyHotkeyRegion"></kbd></dd></div>
+             <div><dt>Scherm vastleggen</dt><dd><kbd id="emptyHotkeyScreen"></kbd></dd></div>
+             <div><dt>OCR-tekst vastleggen</dt><dd><kbd id="emptyHotkeyOcr"></kbd></dd></div>
+           </dl>
+           <p class="empty-capture-hint">Of open <strong>Vastleggen ▾</strong> bovenaan voor alle capturemodi.</p>
+        </div>
+        <div id="canvasViewport" class="canvas-viewport hidden">
+          <div id="canvasStage" class="canvas-stage">
+            <canvas id="editorCanvas" tabindex="0"></canvas>
+          </div>
+        </div>
+        <div id="cropActions" class="floating-actions hidden">
+          <span>Sleep om een gebied te kiezen</span>
+          <button id="cancelCrop">Annuleer</button>
+          <button id="applyCrop" class="primary" disabled>Toepassen</button>
+        </div>
+      </section>
+
+      <aside class="inspector">
+        <section>
+          <h2>Stijl</h2>
+          <div id="colorControlRow" class="property-control"><label>Kleur</label>
+          <div class="color-groups">
+            <div class="color-group"><small>Standaard</small><div id="standardColorPalette" class="palette compact-palette">
+              <button data-color="#ff3b5c" aria-label="Rood"></button><button data-color="#ffb020" aria-label="Oranje"></button><button data-color="#45d483" aria-label="Groen"></button><button data-color="#35a7ff" aria-label="Blauw"></button><button data-color="#765cff" class="active" aria-label="Paars"></button>
+            </div></div>
+            <div class="color-group"><div class="personal-color-heading"><small>Persoonlijk</small><small id="personalColorCount">0/5</small></div><div id="personalColorPalette" class="palette compact-palette" aria-label="Persoonlijke kleurpresets"></div></div>
+            <div class="color-preset-editor"><input id="customColor" type="color" value="#765cff" title="Vrije kleur kiezen" aria-label="Vrije kleur kiezen" /><button id="saveColorPreset" type="button" title="Persoonlijke kleur toevoegen" aria-label="Persoonlijke kleur toevoegen">＋</button><button id="deleteColorPreset" type="button" class="danger" title="Geselecteerde persoonlijke kleur verwijderen" aria-label="Geselecteerde persoonlijke kleur verwijderen" disabled>−</button></div>
+            <p id="colorPresetError" class="setting-note hidden" role="alert"></p>
+          </div></div>
+          <div id="strokeControlRow" class="property-control"><label for="strokeWidth">Lijndikte</label><div class="range-value-row"><input id="strokeWidth" type="range" min="5" max="50" value="7" /><button id="strokeOutput" class="numeric-value" type="button">7 px</button><input id="strokeManual" class="numeric-manual hidden" type="number" min="1" max="200" /></div></div>
+          <div id="fontControlRow" class="property-control"><label for="fontSize">Tekstgrootte</label><div class="range-value-row"><input id="fontSize" type="range" min="8" max="100" value="28" /><button id="fontOutput" class="numeric-value" type="button">28 px</button><input id="fontManual" class="numeric-manual hidden" type="number" min="1" max="200" /></div></div>
+          <div id="stepControlRow" class="property-control"><label for="stepSize">Stapgrootte</label><div class="range-value-row"><input id="stepSize" type="range" min="20" max="100" value="44" /><button id="stepOutput" class="numeric-value" type="button">44 px</button><input id="stepManual" class="numeric-manual hidden" type="number" min="1" max="200" /></div></div>
+          <div id="blurIntensityRow" class="property-control"><label for="blurRadius">Vervagen-intensiteit</label><div class="range-value-row"><input id="blurRadius" type="range" min="2" max="40" value="14" /><button id="blurOutput" class="numeric-value" type="button">14 px</button><input id="blurManual" class="numeric-manual hidden" type="number" min="2" max="40" /></div></div>
+          <div id="pixelIntensityRow" class="property-control"><label for="pixelBlockSize">Pixelblokgrootte</label><div class="range-value-row"><input id="pixelBlockSize" type="range" min="3" max="40" value="12" /><button id="pixelOutput" class="numeric-value" type="button">12 px</button><input id="pixelManual" class="numeric-manual hidden" type="number" min="3" max="40" /></div></div>
+          <div id="arrowStyleRow" class="property-control"><label for="arrowStyle">Pijlstijl</label><select id="arrowStyle"><option value="modern">Modern</option><option value="classic">Klassiek</option></select></div>
+          <div id="linePatternRow" class="property-control"><label for="linePattern">Lijnpatroon</label><select id="linePattern"><option value="solid">Doorgetrokken</option><option value="dashed">Gestreept</option><option value="dotted">Gestippeld</option></select></div>
+          <div id="arrowheadsRow" class="property-control"><label for="arrowheads">Pijlpunten</label><select id="arrowheads"><option value="none">Geen</option><option value="start">Begin</option><option value="end">Einde</option><option value="both">Beide</option></select></div>
+          <div id="connectionStyleRow" class="property-control connector-style-control"><label for="connectionStyle">Verbinding</label><select id="connectionStyle"><option value="straight">Recht</option><option value="curved">Gebogen</option><option value="auto">Automatisch</option></select><button id="resetAutomaticCurve" type="button" title="Automatische curve opnieuw berekenen">Automatisch herstellen</button><small>Versleep bij Gebogen de twee rustige grab points. Een automatisch punt verslepen maakt de curve handmatig.</small></div>
+          <label id="annotationShadowRow" class="property-control check-row hidden"><input id="annotationShadow" type="checkbox" /> Schaduw</label>
+        </section>
+        <section id="selectionPanel" class="hidden">
+          <h2>Selectie</h2>
+          <div class="selection-actions"><button id="editSelectedText" class="wide hidden" type="button">Tekst wijzigen</button><button id="deleteSelection" class="danger wide">Verwijderen</button></div>
+        </section>
+      </aside>
+    </main>
+
+    <section id="recentScreenshots" class="recent-screenshots collapsed" aria-label="Recente screenshots">
+      <button id="toggleHistory" class="history-toggle" type="button" aria-expanded="false">▴ Recente screenshots <span id="historyCount">0</span></button>
+      <div id="historyCarousel" class="history-carousel" aria-live="polite"></div>
+    </section>
+
+    <footer class="statusbar">
+      <span id="statusText">Klaar</span>
+      <span id="documentInfo"></span>
+    </footer>
+  </div>
+
+  <div id="sourceModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="sourceTitle">
+    <div class="modal-card source-card">
+      <div class="modal-header"><div><h2 id="sourceTitle">Kies een venster</h2><p id="sourceSubtitle">Klik op het venster dat je wilt vastleggen.</p></div><button id="closeSourceModal" class="icon-btn">×</button></div>
+      <div class="source-tabs"><button data-source-kind="window" class="active">Vensters</button><button data-source-kind="screen">Schermen</button></div>
+      <div id="permissionWarning" class="permission-warning hidden">Geef Grabbr toestemming via Systeeminstellingen → Privacy en beveiliging → Scherm- en systeemaudio-opname en start de app opnieuw.</div>
+      <div id="sourceLoading" class="loading"><span></span> Beschikbare bronnen ophalen…</div>
+      <div id="sourceGrid" class="source-grid"></div>
+    </div>
+  </div>
+
+  <div id="textModal" class="modal hidden" role="dialog" aria-modal="true">
+    <form id="textForm" class="modal-card text-card">
+      <h2>Tekst toevoegen</h2>
+      <textarea id="textInput" rows="4" maxlength="500" placeholder="Typ je annotatie…"></textarea>
+      <p id="textError" class="settings-error hidden" role="alert"></p>
+      <div class="dialog-actions"><button type="button" id="cancelText">Annuleer</button><button type="submit" id="addText" class="primary">Toevoegen</button></div>
+    </form>
+  </div>
+
+  <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <form id="settingsForm" class="modal-card settings-card">
+      <div class="modal-header settings-header">
+        <div><h2 id="settingsTitle">Instellingen</h2><p>Pas algemeen gedrag, sneltoetsen en opslag aan.</p></div>
+        <button type="button" id="closeSettings" class="icon-btn">×</button>
+      </div>
+       <div class="settings-layout"><nav class="settings-nav" aria-label="Instellingensecties"><button type="button" class="active" data-settings-target="general">Algemeen</button><button type="button" data-settings-target="capture">Vastleggen</button><button type="button" data-settings-target="shortcuts">Sneltoetsen</button><button type="button" data-settings-target="editor">Editor</button><button type="button" data-settings-target="about">Over</button><button type="button" data-settings-target="help">Help</button></nav><div class="settings-content">
+        <section class="settings-panel active" data-settings-panel="general"><h3>Algemeen</h3>
+        <label for="language">Taal</label><select id="language"><option value="system">🖥️ Systeem</option><option value="nl">🇳🇱 Nederlands</option><option value="en">🇬🇧 English</option></select>
+        <small>Gebruik Systeem om de taal van macOS of Windows te volgen. Andere systeem­talen vallen terug op English.</small>
+        <label class="storage-toggle startup-toggle"><input id="startupEnabled" type="checkbox" /><span><strong>Start met besturingssysteem</strong><small>Start Grabbr na inloggen geminimaliseerd op Windows of op de achtergrond op macOS.</small></span></label>
+        <label for="afterCopy">Na kopiëren</label><select id="afterCopy"><option value="copy">Alleen kopiëren</option><option value="close">Kopiëren en sluiten</option><option value="minimize">Kopiëren en minimaliseren</option></select>
+        <label class="storage-toggle"><input id="newScreenshotInNewWindow" type="checkbox" checked /><span><strong>Nieuwe screenshot in nieuw venster openen</strong><small>Uitgeschakeld hergebruikt Grabbr waar mogelijk het actieve annotatievenster nadat projectautosave is voltooid.</small></span></label>
+        <label class="storage-toggle"><input id="hideGrabbrDuringCapture" type="checkbox" checked /><span><strong>Grabbr-vensters verbergen tijdens vastleggen</strong><small>Uitgeschakeld blijven Grabbr-vensters zichtbaar en selecteerbaar.</small></span></label>
+        </section>
+        <section class="settings-panel" data-settings-panel="capture"><h3>Vastleggen</h3>
+        <label class="storage-toggle"><input id="captureShadowEnabled" type="checkbox" checked /><span><strong>Vensterschaduw</strong><small>Transparante schaduw rond window captures.</small></span></label>
+        <label class="storage-toggle"><input id="autoSaveEnabled" type="checkbox" checked /><span><strong>Automatisch opslaan</strong><small>Bewaar iedere nieuwe capture.</small></span></label>
+        <label class="storage-label" for="storageDirectory">Opslagmap</label><div class="storage-picker"><input id="storageDirectory" type="text" readonly /><button id="chooseStorageDirectory" type="button">Kies map…</button></div>
+        <label class="storage-label" for="filenamePattern">Bestandsnaampatroon</label><input id="filenamePattern" class="settings-text-input" type="text" /><small>Tokens: {date} {time} {year} {month} {day} {hour} {minute} {second} {type} {counter}</small><div class="filename-preview">Voorbeeld: <strong id="filenamePreview"></strong></div>
+        <label class="storage-label" for="outputFormat">Uitvoerformaat</label><select id="outputFormat"><option value="png">PNG</option><option value="jpeg">JPEG</option></select>
+        <div id="jpegQualityRow" class="hidden"><label for="jpegQuality">JPEG-kwaliteit</label><div class="range-value-row"><input id="jpegQuality" type="range" min="1" max="100" value="90" /><span id="jpegQualityValue">90%</span></div></div>
+        </section>
+        <section class="settings-panel" data-settings-panel="shortcuts"><h3>Sneltoetsen</h3>
+        <div class="hotkey-row">
+          <div><strong>Venster vastleggen</strong><small>Open de kiezer voor applicatievensters.</small></div>
+          <input id="hotkeyWindow" class="hotkey-input" type="text" readonly aria-label="Sneltoets voor venster vastleggen" />
+        </div>
+        <div class="hotkey-row">
+          <div><strong>Gebied vastleggen</strong><small>Start direct de fullscreen selectie-overlay.</small></div>
+          <input id="hotkeyRegion" class="hotkey-input" type="text" readonly aria-label="Sneltoets voor gebied vastleggen" />
+        </div>
+        <div class="hotkey-row">
+          <div><strong>Scherm vastleggen</strong><small>Open de kiezer voor beeldschermen.</small></div>
+          <input id="hotkeyScreen" class="hotkey-input" type="text" readonly aria-label="Sneltoets voor scherm vastleggen" />
+        </div>
+        <div class="hotkey-row">
+          <div><strong>OCR-tekst vastleggen</strong><small>Selecteer een gebied en kopieer lokaal herkende tekst.</small></div>
+          <input id="hotkeyOcr" class="hotkey-input" type="text" readonly aria-label="Sneltoets voor OCR-tekst vastleggen" />
+        </div>
+        <p class="hotkey-help">Klik in een veld en druk de gewenste toetsencombinatie in. Gebruik minimaal één modificatietoets, bijvoorbeeld Ctrl, Alt, Shift of Command.</p>
+        </section>
+        <section class="settings-panel" data-settings-panel="editor"><h3>Editor</h3>
+        <label for="defaultStrokeWidth">Standaard lijndikte</label><div class="range-value-row"><input id="defaultStrokeWidth" type="range" min="5" max="50" /><button id="defaultStrokeValue" type="button" class="numeric-value"></button><input id="defaultStrokeManual" class="numeric-manual hidden" type="number" min="1" max="200" /></div>
+        <label for="defaultFontSize">Standaard tekstgrootte</label><div class="range-value-row"><input id="defaultFontSize" type="range" min="8" max="100" /><button id="defaultFontValue" type="button" class="numeric-value"></button><input id="defaultFontManual" class="numeric-manual hidden" type="number" min="1" max="200" /></div>
+        <label for="defaultStepSize">Standaard stapgrootte</label><div class="range-value-row"><input id="defaultStepSize" type="range" min="20" max="100" /><button id="defaultStepValue" type="button" class="numeric-value"></button><input id="defaultStepManual" class="numeric-manual hidden" type="number" min="1" max="200" /></div>
+        <label for="defaultBlurRadius">Standaard vervagen-intensiteit</label><div class="range-value-row"><input id="defaultBlurRadius" type="range" min="2" max="40" /><button id="defaultBlurValue" type="button" class="numeric-value"></button><input id="defaultBlurManual" class="numeric-manual hidden" type="number" min="2" max="40" /></div>
+        <label for="defaultPixelBlockSize">Standaard pixelblokgrootte</label><div class="range-value-row"><input id="defaultPixelBlockSize" type="range" min="3" max="40" /><button id="defaultPixelValue" type="button" class="numeric-value"></button><input id="defaultPixelManual" class="numeric-manual hidden" type="number" min="3" max="40" /></div>
+        <label for="defaultArrowStyle">Standaard pijlstijl</label><select id="defaultArrowStyle"><option value="modern">Modern</option><option value="classic">Klassiek</option></select>
+        <label for="defaultLinePattern">Standaard lijnpatroon</label><select id="defaultLinePattern"><option value="solid">Doorgetrokken</option><option value="dashed">Gestreept</option><option value="dotted">Gestippeld</option></select>
+        <label for="defaultArrowheads">Standaard pijlpunten</label><select id="defaultArrowheads"><option value="none">Geen</option><option value="start">Begin</option><option value="end">Einde</option><option value="both">Beide</option></select>
+        <label for="defaultConnectionStyle">Standaard verbinding</label><select id="defaultConnectionStyle"><option value="straight">Recht</option><option value="curved">Gebogen</option><option value="auto">Automatisch</option></select>
+        <label class="storage-toggle"><input id="defaultAnnotationShadow" type="checkbox" /><span><strong>Standaard annotatieschaduw</strong><small>Voor pijl, lijn, kader, ellips, tekst en stapnummer.</small></span></label>
+         <label class="storage-toggle"><input id="snappingEnabled" type="checkbox" checked /><span><strong>Magnetisch vastklikken</strong><small>Laat pijl- en lijneindpunten én het middelpunt van stappen vastklikken aan kader- en ellipsankers. Houd Option (macOS) of Alt (Windows) ingedrukt om tijdelijk uit te schakelen.</small></span></label>
+        </section>
+        <section class="settings-panel about-panel" data-settings-panel="about">
+          <div class="about-hero"><img src="../assets/icon.svg" alt="Grabbr" /><div><h3>Grabbr</h3><p>Screenshot- en annotatietool voor macOS en Windows.</p></div></div>
+          <dl class="about-meta"><div><dt>Versie</dt><dd id="aboutVersion"></dd></div><div><dt>Platform</dt><dd id="aboutPlatform"></dd></div><div><dt>Architectuur</dt><dd id="aboutArchitecture"></dd></div></dl>
+          <div class="update-settings"><label class="storage-toggle"><input id="automaticUpdateCheck" type="checkbox" checked /><span><strong>Automatisch controleren op updates</strong><small>Controleer bij opstarten en daarna maximaal eenmaal per 24 uur.</small></span></label><div class="update-row"><span>Huidige versie: <strong id="currentVersion"></strong></span><button id="checkUpdatesNow" type="button">Nu controleren</button></div><div id="updateStatus" class="update-status">Nog niet gecontroleerd.</div><div id="updateDownloadStatus" class="update-status hidden"></div><progress id="updateDownloadProgress" class="update-download-progress hidden" max="100" aria-label="Voortgang update downloaden"></progress><div class="about-actions"><button id="downloadUpdate" type="button" class="primary hidden">Download voor dit platform</button><button id="downloadPortable" type="button" class="hidden">Download Portable</button><button id="viewRelease" type="button" class="hidden">Bekijk release</button><button id="showDownloadedUpdate" type="button" class="hidden">Toon in Finder/Verkenner</button><button id="openDownloadedUpdate" type="button" class="hidden">Open bestand</button><button id="viewGitHub" type="button" class="hidden">GitHub</button></div><p class="setting-note">Updatebestanden worden zonder extra vraag in de standaardmap Downloads bewaard. Een bestaande download wordt niet overschreven.</p><p id="macDownloadNote" class="setting-note hidden">Deze developmentbuild kan unsigned/ad-hoc zijn. Een gedownloade macOS-build kan Gatekeeper-bevestiging vereisen.</p></div>
+        </section>
+        <section class="settings-panel settings-help-panel" data-settings-panel="help" aria-labelledby="settingsHelpTitle">
+          <div class="settings-help-heading"><img src="../assets/icon.svg" alt="" /><div><h3 id="settingsHelpTitle">Help bij Grabbr</h3><p>Praktische handleiding voor Grabbr — volledig lokaal en zonder externe links.</p></div></div>
+          <nav class="settings-help-index" aria-label="Onderwerpen in Help">
+            <a href="#help-guide-start">Starten</a><a href="#help-guide-ocr">OCR</a><a href="#help-guide-tools">Gereedschap</a><a href="#help-guide-snapping">Snapping</a><a href="#help-guide-curves">Verbindingen</a><a href="#help-guide-history">Geschiedenis</a><a href="#help-guide-settings">Instellingen</a><a href="#help-guide-troubleshooting">Problemen oplossen</a>
+          </nav>
+          <div class="settings-help-topics">
+            <section id="help-guide-start">
+              <h4>1. Snel beginnen en vastleggen</h4>
+              <ol class="help-task-steps"><li>Klik bovenaan op <strong>Vastleggen ▾</strong>, gebruik het Grabbr-menu of druk een ingestelde globale sneltoets.</li><li>Kies de passende modus en rond de selectie af.</li><li>De opname opent in een eigen annotatievenster. Voeg desgewenst markeringen toe en kies daarna Kopiëren of Opslaan.</li></ol>
+              <dl class="help-mode-list"><div><dt>Venster</dt><dd>Kies één applicatievenster uit de bronkiezer. De Grabbr-vensters zelf worden standaard tijdelijk verborgen.</dd></div><div><dt>Gebied</dt><dd>Sleep op het scherm waar de aanwijzer staat. Loslaten bevestigt; Esc of rechtsklik annuleert.</dd></div><div><dt>Scherm</dt><dd>Kies een volledig beeldscherm, ook in een opstelling met meerdere monitoren.</dd></div><div><dt>OCR-tekst</dt><dd>Sleep een gebied met tekst; Grabbr herkent en kopieert de tekst lokaal.</dd></div></dl>
+              <p class="help-tip"><strong>Tip:</strong> de vier combinaties op het startscherm en in Vastleggen ▾ komen rechtstreeks uit Instellingen → Sneltoetsen.</p>
+            </section>
+
+            <section id="help-guide-ocr">
+              <h4>2. OCR en het tekstklembord</h4>
+              <ol class="help-task-steps"><li>Kies <strong>OCR-tekst vastleggen</strong>.</li><li>Selecteer alleen het relevante tekstgebied en gebruik zo mogelijk scherp beeld met voldoende contrast.</li><li>Na herkenning staat de genormaliseerde tekst op het systeemklembord; plak met Cmd+V of Ctrl+V in de gewenste app.</li></ol>
+              <p>OCR draait lokaal: op macOS via Vision en op Windows via Windows.Media.Ocr. Een lege of mislukte herkenning overschrijft het bestaande klembord niet. Grabbr meldt afzonderlijk of herkenning, schrijven of teruglezen van het klembord mislukte.</p>
+              <p class="help-warning"><strong>Let op:</strong> OCR is bedoeld voor leesbare schermtekst. Kleine letters, decoratieve lettertypen, bewegend beeld of een selectie met veel achtergrond kunnen een leeg of onvolledig resultaat geven.</p>
+            </section>
+
+            <section id="help-guide-tools" class="help-wide-topic">
+              <h4>3. Annotatietools</h4>
+              <div class="help-tool-grid">
+                <div><strong>Selecteer</strong><span>Klik een object om het te verplaatsen, schalen, verwijderen of achteraf via Stijl aan te passen.</span></div>
+                <div><strong>Pijl</strong><span>Snelle connectorpreset met standaard een pijlpunt aan het einde. Alle connectorstijlen blijven achteraf instelbaar.</span></div>
+                <div><strong>Kader</strong><span>Sleep een afgeronde rechthoek. Een kader levert acht ankers voor pijlen, lijnen en stappen.</span></div>
+                <div><strong>Ellips</strong><span>Sleep een ovaal of cirkel. De acht ankers liggen op de werkelijke ellipsomtrek.</span></div>
+                <div><strong>Lijn</strong><span>Snelle connectorpreset zonder pijlpunten. Snapping, curves en alle overige stijlen werken hetzelfde als bij een pijl.</span></div>
+                <div><strong>Pen</strong><span>Teken vrij met ingedrukte muisknop of pointer. Kleur en lijndikte volgen de actuele stijl.</span></div>
+                <div><strong>Tekst</strong><span>Klik en typ. Dubbelklik bestaande tekst met Selecteer om de inhoud te wijzigen.</span></div>
+                <div><strong>Stap</strong><span>Klik of sleep voor automatisch oplopende nummers. Het badge-middelpunt kan exact op een anker vastklikken.</span></div>
+                <div><strong>Vervaag</strong><span>Maakt details minder leesbaar, maar is geen permanente verwijdering van de onderliggende pixels.</span></div>
+                <div><strong>Pixel</strong><span>Pixeliseert een gebied. Pas de blokgrootte aan via Stijl.</span></div>
+                <div><strong>Redact</strong><span>Dekt het gekozen gebied ondoorzichtig af in export en kopie.</span></div>
+                <div><strong>Snij bij</strong><span>Sleep het gewenste eindgebied en kies Toepassen; annotaties buiten de uitsnede vervallen.</span></div>
+              </div>
+              <p class="help-warning"><strong>Privacywaarschuwing:</strong> gebruik <strong>Redact</strong> als informatie definitief onzichtbaar moet zijn. Vervagen en pixeleren zijn visuele effecten en geen geschikte vervanging voor permanente redactie.</p>
+            </section>
+
+            <section id="help-guide-edit">
+              <h4>4. Selecteren, aanpassen en herstellen</h4>
+              <ul class="help-check-list"><li>Kaders, ellipsen, vervaging, pixelering en redactie hebben acht resize-handles.</li><li>Pijlen en lijnen hebben eindpunthandles; gebogen verbindingen tonen daarnaast grab points.</li><li>Stapbadges schalen proportioneel via hun hoekhandles.</li><li>Delete/Backspace verwijdert de selectie. Cmd/Ctrl+Z maakt ongedaan; Redo is Cmd+Shift+Z op macOS en Ctrl+Y op Windows.</li><li>Cmd/Ctrl+C kopieert een geselecteerde annotatie intern. Cmd/Ctrl+V plakt een losgemaakte kopie met offset. Zonder selectie kopieert Cmd/Ctrl+C de volledige afbeelding.</li></ul>
+              <p>Eigenschappen zoals kleur, lijndikte, tekstgrootte, stapgrootte, pijlstijl en verbindingstype kunnen na selectie worden gewijzigd. Export bevat nooit selectiehandles, ankers of grab points.</p>
+            </section>
+
+            <section id="help-guide-snapping">
+              <h4>5. Kader-, ellips- en step-snapping</h4>
+              <ol class="help-task-steps"><li>Teken eerst een kader of ellips.</li><li>Sleep een pijl-/lijneindpunt of het <strong>middelpunt</strong> van een stap naar één van de acht zichtbare ankers.</li><li>Het actieve anker licht op. Laat los om exact te verbinden.</li><li>Verplaats of schaal het doel: verbonden eindpunten en stappen volgen automatisch.</li></ol>
+              <p>Voor stappen, pijlen en lijnen is de effectieve snapafstand <strong>30 zichtbare CSS-schermpixels</strong>. De berekening gebruikt de actuele canvas-naar-schermtransformatie en blijft daardoor gelijk bij editorzoom en Retina/DPI-scaling. Het badge-middelpunt of daadwerkelijk gesleepte eindpunt bepaalt de afstand.</p>
+              <p><strong>Losmaken en opnieuw koppelen:</strong> sleep de stap of het betreffende eindpunt buiten de snapzone om los te maken; sleep daarna naar een ander anker om opnieuw vast te klikken. Alleen de bewogen zijde verandert.</p>
+              <p class="help-tip"><strong>Tijdelijk vrij bewegen:</strong> houd <strong>Option</strong> op macOS of <strong>Alt</strong> op Windows ingedrukt. Zowel snapping als ankerfeedback wordt dan voor die drag uitgeschakeld.</p>
+            </section>
+
+            <section id="help-guide-curves">
+              <h4>6. Rechte, gebogen en automatische verbindingen</h4>
+              <dl class="help-mode-list"><div><dt>Recht</dt><dd>Eén directe lijn tussen begin- en eindpunt.</dd></div><div><dt>Gebogen</dt><dd>Een cubic Bézier-verbinding met twee rustige grab points. Sleep ieder punt om een enkele bocht of S-curve te maken.</dd></div><div><dt>Automatisch</dt><dd>Grabbr berekent de curve uit de actuele ankerrichting. Verplaatsen of schalen van het doel werkt de route bij.</dd></div></dl>
+              <p>Een automatisch grab point handmatig verslepen maakt de curve bewust handmatig. Gebruik <strong>Automatisch herstellen</strong> om opnieuw vanuit de actuele ankers te berekenen. Grabbr doet geen obstacle routing: controleer bij drukke screenshots zelf of de curve vrij langs andere objecten loopt.</p>
+            </section>
+
+            <section id="help-guide-arrows">
+              <h4>7. Connectorstijlen</h4>
+              <p>Kies Doorgetrokken, Gestreept of Gestippeld en plaats pijlpunten op Geen, Begin, Einde of Beide. De toolbaracties Pijl en Lijn zijn alleen snelle startpresets; na selectie kun je iedere combinatie instellen.</p>
+              <p><strong>Modern</strong> gebruikt de afgeronde Grabbr-pijlpunt. <strong>Klassiek</strong> gebruikt een traditionelere scherpe vorm. Kies de standaard onder Instellingen → Editor of wijzig een geselecteerde pijl via Stijl.</p>
+              <p>Beide stijlen volgen dezelfde rechte of Bézier-geometrie; bij een curve volgt de pijlpunt de werkelijke eindtangent. Lijnkleur, dikte, schaduw, Undo/Redo, copy/paste en projectopslag blijven voor beide stijlen gelijk.</p>
+            </section>
+
+            <section id="help-guide-copy">
+              <h4>8. Kopiëren en opslaan</h4>
+              <p>De kopieerknop maakt een volledige PNG-compositie met annotaties en eventuele transparante vensterschaduw. Onder Instellingen → Algemeen kies je:</p>
+              <ul class="help-check-list"><li><strong>Alleen kopiëren</strong> — venster blijft open.</li><li><strong>Kopiëren en sluiten</strong> — alleen dit annotatievenster sluit na bevestigde clipboardreadback.</li><li><strong>Kopiëren en minimaliseren</strong> — verbergt op macOS of minimaliseert op Windows na succes.</li></ul>
+              <p>Opslaan gebruikt PNG of JPEG uit Instellingen → Vastleggen. PNG behoudt transparantie; JPEG gebruikt geen alpha en is daarom niet beschikbaar zolang transparante vensterschaduw actief is. Een kopieer- of opslagfout laat het werkvenster open en toont een melding.</p>
+            </section>
+
+            <section id="help-guide-history">
+              <h4>9. Recente screenshots, projecten en autosave</h4>
+              <p>De carousel <strong>Recente screenshots</strong> toont lokaal beheerde opnamen. Klik om te openen of rechtsklik voor Openen, Kopiëren, Verwijderen en <strong>Toon in Finder</strong>/<strong>Tonen in Verkenner</strong>. Bij tonen gebruikt Grabbr de volgorde export → bewerkbaar project → beheerde bron.</p>
+              <p>Zodra bewerkbare annotaties dat vereisen, bewaart Grabbr lokaal een <strong>.grabbr</strong>-project. Autosave bundelt snelle wijzigingen en bewaart annotaties, verbindingen, curves, snapping en tellerstatus. Open een project via Bestand → Project openen….</p>
+              <p class="help-warning"><strong>Let op:</strong> Verwijderen uit de carousel verwijdert het geschiedenisrecord volgens de gekozen actie; controleer eerst of je een export of .grabbr-project nog nodig hebt.</p>
+            </section>
+
+            <section id="help-guide-settings">
+              <h4>10. Instellingen en sneltoetsen</h4>
+              <ul class="help-check-list"><li><strong>Algemeen:</strong> opstartgedrag, actie na kopiëren, vensterhergebruik en Grabbr verbergen tijdens capture.</li><li><strong>Vastleggen:</strong> vensterschaduw, automatisch opslaan, map, bestandsnaampatroon, formaat en JPEG-kwaliteit.</li><li><strong>Sneltoetsen:</strong> klik een veld en druk een unieke combinatie met minimaal één modifier. Grabbr controleert geldigheid en beschikbaarheid.</li><li><strong>Editor:</strong> standaardmaten, pijl-/verbindingstype, annotatieschaduw, snapping en persoonlijke kleuren.</li><li><strong>Over:</strong> versie, platform, architectuur en updatecontrole.</li></ul>
+              <p>Globale sneltoetsen werken ook als Grabbr op de achtergrond draait. Als een combinatie al door macOS, Windows of een andere app is gereserveerd, kies dan een andere combinatie.</p>
+            </section>
+
+            <section id="help-guide-updates">
+              <h4>11. Updates</h4>
+              <ol class="help-task-steps"><li>Open Instellingen → Over en kies <strong>Nu controleren</strong>.</li><li>Controleer versie en release-informatie.</li><li>Start een download alleen expliciet. Grabbr valideert ondersteunde assets en de gepubliceerde SHA-256.</li><li>Open of toon het gedownloade bestand en voer de installatie handmatig uit.</li></ol>
+              <p>Developmentbuilds kunnen updatecontrole uitgeschakeld hebben. Een unsigned/ad-hoc macOS-build kan Gatekeeper-bevestiging vereisen; Windows kan reputatiewaarschuwingen tonen. Omzeil beveiliging alleen als bron, checksum en herkomst aantoonbaar kloppen.</p>
+            </section>
+
+            <section id="help-guide-permissions">
+              <h4>12. macOS- en Windows-permissies</h4>
+              <p><strong>macOS:</strong> geef Grabbr toegang onder Systeeminstellingen → Privacy en beveiliging → Scherm- en systeemaudio-opname. Sluit Grabbr volledig en start opnieuw nadat je de toestemming hebt gewijzigd. Voor globaal werkende sneltoetsen kan macOS aanvullende invoer-/toegankelijkheidstoestemming vragen.</p>
+              <p><strong>Windows:</strong> controleer privacy- en beveiligingsinstellingen voor schermopname, klembord en meldingen. Beveiligingssoftware of bedrijfsbeleid kan capture, PowerShell-clipboardfallback of globale sneltoetsen blokkeren.</p>
+              <p>Grabbr gebruikt geen account of cloudopslag. Captures, OCR, geschiedenis, instellingen en projecten blijven lokaal, tenzij je zelf een bestand naar een gesynchroniseerde map opslaat.</p>
+            </section>
+
+            <section id="help-guide-troubleshooting" class="help-wide-topic">
+              <h4>13. Problemen oplossen</h4>
+              <div class="help-troubleshooting-grid"><div><strong>Capture toont niets</strong><span>Controleer schermopnametoestemming, herstart Grabbr en probeer Venster of Scherm om het probleem af te bakenen.</span></div><div><strong>Hotkey reageert niet</strong><span>Open Sneltoetsen, kies een unieke combinatie en controleer of het besturingssysteem of een andere app die al gebruikt.</span></div><div><strong>OCR is leeg of onvolledig</strong><span>Selecteer strakker, vergroot de tekst, verhoog contrast en vermijd bewegend of onscherp beeld.</span></div><div><strong>Kopiëren mislukt</strong><span>Probeer opnieuw, controleer klembordbeperkingen en laat het venster open; Grabbr sluit of minimaliseert pas na bevestigde readback.</span></div><div><strong>Toon in Finder/Verkenner mislukt</strong><span>De export, het .grabbr-project en de beheerde bron kunnen verwijderd of verplaatst zijn. Open het item en sla opnieuw op.</span></div><div><strong>Stap snapt niet</strong><span>Controleer Instellingen → Editor → Magnetisch vastklikken, laat Option/Alt los en sleep het badge-middelpunt binnen circa 30 logische pixels van een zichtbaar anker.</span></div><div><strong>Verbinding laat los</strong><span>Selecteer het juiste eindpunt. Sleep alleen dat punt naar het anker; een vrije verplaatsing van de hele connector maakt beide zijden bewust los.</span></div><div><strong>Instellingen passen niet</strong><span>Vergroot het venster of scroll alleen in de inhoudskolom. Op kleine schermen staat de sectienavigatie horizontaal bovenaan.</span></div></div>
+              <p class="help-tip"><strong>Veilige diagnose:</strong> bewaar het originele screenshot en een .grabbr-project voordat je geschiedenisitems verwijdert of een complexe bewerking opnieuw uitvoert.</p>
+            </section>
+          </div>
+        </section>
+        <div id="settingsError" class="settings-error hidden"></div>
+      </div></div>
+      <div class="settings-actions">
+        <button type="button" id="resetHotkeys">Herstel standaard</button>
+        <span></span>
+        <span id="settingsSaveStatus" class="settings-save-status" role="status" aria-live="polite">Wijzigingen worden automatisch opgeslagen.</span>
+        <button type="button" id="cancelSettings" class="primary">Sluiten</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="i18n.js"></script>
+  <script src="coordinate-space.js"></script>
+  <script src="annotation-ids.js"></script>
+  <script src="annotation-types.js"></script>
+  <script src="path-geometry.js"></script>
+  <script src="connector-style.js"></script>
+  <script src="connector-geometry.js"></script>
+  <script src="connection-model.js"></script>
+  <script src="model.js"></script>
+  <script src="document-model.js"></script>
+  <script src="interaction-engine.js"></script>
+  <script src="canvas-renderer.js"></script>
+  <script src="numeric-values.js"></script>
+  <script src="filename-pattern.js"></script>
+  <script src="hotkeys.js"></script>
+  <script src="capture-policy.js"></script>
+  <script src="obscure-render.js"></script>
+  <script src="project-autosave-queue.js"></script>
+  <script src="persistence-coordinator.js"></script>
+  <script src="arrow-style.js"></script>
+  <script src="color-presets.js"></script>
+  <script src="text-dialog-controller.js"></script>
+  <script src="grabbr-dropdown.js"></script>
+  <script src="ui-components.js"></script>
+  <script src="help-ui.js"></script>
+  <script src="history-menu-controller.js"></script>
+  <script src="canvas-engine.js"></script>
+  <script src="renderer.js"></script>
+</body>
+</html>

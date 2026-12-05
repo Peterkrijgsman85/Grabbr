@@ -1,0 +1,28 @@
+Grabbr lokale validatie
+
+Vereist:
+- Node.js 26 LTS
+- npm 11
+- netwerktoegang tot het ingestelde npm-register
+
+macOS:
+  dubbelklik generate-lockfile-macos.command
+
+Windows:
+  dubbelklik generate-lockfile-windows.bat
+
+De helper genereert de volledige package-lock.json, voert een schone exacte installatie uit en draait:
+- npm run lockfile:verify
+- npm test
+- npm run check
+- npm run security:release
+
+Alleen SUCCESS is bruikbaar voor een commit. Controleer daarna release-evidence/ en commit de volledige package-lock.json. Upload node_modules, release-evidence, dist, release, smoke-results of lokale appbundles nooit naar GitHub.
+
+Voor releasevoorbereiding:
+1. open een PR naar main;
+2. wacht op de drie beschermde CI-checks;
+3. merge de beoordeelde commit;
+4. start Prepare Release (no tag) met de exacte main-SHA;
+5. rond NATIVE-RELEASE-CHECKLIST.md af;
+6. maak pas daarna de immutable versietag.

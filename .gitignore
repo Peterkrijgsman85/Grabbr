@@ -1,0 +1,10 @@
+node_modules/
+release/
+release-development/
+local-macos-build/
+dist/
+release-test/
+release-evidence/
+smoke-results/
+.DS_Store
+*.log

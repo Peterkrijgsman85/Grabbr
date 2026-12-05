@@ -1,0 +1,91 @@
+{
+  "name": "grabbr",
+  "version": "1.0.0",
+  "description": "Cross-platform screenshottool met window capture en annotaties",
+  "main": "main.js",
+  "author": "Grabbr contributors",
+  "license": "MIT",
+  "grabbr": {
+    "githubRepository": ""
+  },
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "test": "node --test tests/*.test.js",
+    "check": "node --check main.js && node --check preload.js && node --check overlay-preload.js && node --check electron-builder.development.js && node --check src/app-identity.js && node --check src/open-intent.js && node --check src/settings-window.js && node --check src/update-check.js && node --check src/update-assets.js && node --check src/update-service.js && node --check src/update-download.js && node --check src/update-integrity.js && node --check src/ocr-text.js && node --check src/native-ocr.js && node --check src/native-notification.js && node --check src/system-text-clipboard.js && node --check src/ocr-service.js && node --check src/ocr-flow-controller.js && node --check src/coordinate-space.js && node --check src/annotation-ids.js && node --check src/annotation-types.js && node --check src/connection-model.js && node --check src/model.js && node --check src/document-model.js && node --check src/interaction-engine.js && node --check src/canvas-renderer.js && node --check src/persistence-coordinator.js && node --check src/ui-components.js && node --check src/i18n.js && node --check src/hotkeys.js && node --check src/numeric-values.js && node --check src/filename-pattern.js && node --check src/settings-schema.js && node --check src/settings-patch.js && node --check src/storage.js && node --check src/startup.js && node --check src/capture-policy.js && node --check src/clipboard-payload.js && node --check src/native-clipboard.js && node --check src/system-clipboard.js && node --check src/window-registry.js && node --check src/window-lifecycle.js && node --check src/annotation-settings.js && node --check src/tray-menu.js && node --check src/application-menu.js && node --check src/help-window.js && node --check src/help-ui.js && node --check src/history-reveal.js && node --check src/history-menu-controller.js && node --check src/recent-screenshot.js && node --check src/obscure-render.js && node --check src/single-instance.js && node --check src/shortcut-manager.js && node --check src/capture-action-dispatcher.js && node --check src/project-autosave-queue.js && node --check src/project-session.js && node --check src/project-policy.js && node --check src/project-format.js && node --check src/history-store.js && node --check src/multi-display.js && node --check src/arrow-style.js && node --check src/color-presets.js && node --check src/text-dialog-controller.js && node --check src/grabbr-dropdown.js && node --check src/canvas-engine.js && node --check src/renderer.js && node --check src/overlay.js && node --check src/browser-window-security.js && node --check src/packaged-smoke.js && node --check src/runtime-health.js && node --check src/atomic-file.js && node --check src/path-geometry.js && node --check src/connector-style.js && node --check src/connector-geometry.js && node --check scripts/dependency-audit.js && node --check scripts/security-review.js && node --check scripts/generate-sbom.js && node --check scripts/validate-smoke-receipt.js && node --check scripts/cleanup-validation-output.js && node --check src/ipc-security.js && node --check src/project-format-secure.js && node --check scripts/generate-artifact-manifest.js && node --check scripts/verify-release-artifacts.js && node --check scripts/release-readiness.js && node --check scripts/verify-lockfile.js",
+    "dist": "electron-builder",
+    "dist:dir": "electron-builder --dir",
+    "dist:mac": "electron-builder --mac dmg zip",
+    "dist:win": "electron-builder --win nsis portable",
+    "dist:linux": "electron-builder --linux AppImage dir",
+    "audit:dependencies": "node scripts/dependency-audit.js",
+    "sbom": "node scripts/generate-sbom.js",
+    "security:release": "npm run lockfile:verify && npm run audit:dependencies && npm run sbom",
+    "audit:fix:safe": "npm audit fix --package-lock-only --ignore-scripts --no-fund --audit-level=critical",
+    "lockfile:verify": "node scripts/verify-lockfile.js",
+    "release:readiness": "node scripts/release-readiness.js",
+    "release:verify-artifacts": "node scripts/verify-release-artifacts.js"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.1"
+  },
+  "build": {
+    "appId": "com.grabbr.app",
+    "productName": "Grabbr",
+    "asar": true,
+    "files": [
+      "main.js",
+      "preload.js",
+      "overlay-preload.js",
+      "src/**/*",
+      "assets/**/*",
+      "LICENSE"
+    ],
+    "directories": {
+      "buildResources": "assets",
+      "output": "release"
+    },
+    "mac": {
+      "icon": "assets/icon.icns",
+      "category": "public.app-category.graphics-design",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "extendInfo": {
+        "NSScreenCaptureUsageDescription": "Grabbr gebruikt schermopname om vensters, schermen en geselecteerde gebieden vast te leggen."
+      }
+    },
+    "win": {
+      "icon": "assets/icon.ico",
+      "executableName": "Grabbr",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Grabbr"
+    },
+    "linux": {
+      "icon": "assets/icon.png",
+      "target": [
+        "AppImage",
+        "dir"
+      ],
+      "category": "Graphics"
+    }
+  },
+  "engines": {
+    "node": ">=26 <27",
+    "npm": ">=11 <12"
+  },
+  "packageManager": "npm@11.21.3"
+}

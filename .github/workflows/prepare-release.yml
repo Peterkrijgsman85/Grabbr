@@ -1,0 +1,388 @@
+name: Prepare Release (no tag)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version to prepare (for example 1.0.0)
+        required: true
+        type: string
+      commit_sha:
+        description: Full commit SHA; must be the current default-branch head
+        required: true
+        type: string
+      security_exception_approval:
+        description: Type I_ACCEPT_REVIEWED_BUILD_TOOLING_RISK when an unexpired reviewed exception remains
+        required: true
+        type: string
+
+
+permissions:
+  contents: read
+  actions: read
+  checks: read
+
+concurrency:
+  group: prepare-release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Source, CI and security gates
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.commit_sha }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - id: version
+        name: Validate exact version, commit and default-branch head
+        shell: bash
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+          EXPECTED_COMMIT: ${{ inputs.commit_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo 'A full lowercase commit SHA is required.'; exit 1; }
+          test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT" || { echo 'Checkout does not match confirmed commit.'; exit 1; }
+          git fetch origin "$DEFAULT_BRANCH" --no-tags
+          test "$(git rev-parse "origin/$DEFAULT_BRANCH")" = "$EXPECTED_COMMIT" || { echo 'Confirmed commit is not the current default-branch head.'; exit 1; }
+          VERSION="$(node -p "require('./package.json').version")"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Package version is not stable semver: $VERSION"; exit 1; }
+          test "$VERSION" = "$EXPECTED_VERSION" || { echo "Requested version $EXPECTED_VERSION does not match package.json $VERSION"; exit 1; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Require successful protected CI checks on this commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_SHA: ${{ inputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          checks="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/${COMMIT_SHA}/check-runs?per_page=100" --jq '.check_runs[] | [.name,.conclusion] | @tsv')"
+          for required in 'Required — tests' 'Required — static checks' 'Required — security gate'; do
+            printf '%s\n' "$checks" | awk -F '\t' -v name="$required" '$1 == name && $2 == "success" { found=1 } END { exit found ? 0 : 1 }' || {
+              echo "Required successful CI check missing: $required"
+              exit 1
+            }
+          done
+      - name: Install exact build dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify Node 26 toolchain and lockfile
+        run: npm run lockfile:verify
+      - name: Release-readiness source gate
+        env:
+          EXPECTED_COMMIT: ${{ inputs.commit_sha }}
+          REQUIRE_GIT: '1'
+          REQUIRE_SECURITY_APPROVAL: '1'
+          GRABBR_SECURITY_APPROVAL: ${{ inputs.security_exception_approval }}
+          RELEASE_READINESS_OUTPUT: release-evidence/Grabbr-${{ steps.version.outputs.version }}-source-readiness.json
+        run: npm run release:readiness
+      - name: Run tests
+        run: npm test
+      - name: Static checks
+        run: npm run check
+      - name: Production/runtime gate and reviewed development/build audit
+        env:
+          PRODUCTION_AUDIT_OUTPUT: release-evidence/Grabbr-${{ steps.version.outputs.version }}-npm-audit-production.json
+          DEVELOPMENT_AUDIT_OUTPUT: release-evidence/Grabbr-${{ steps.version.outputs.version }}-npm-audit-development.json
+          AUDIT_SUMMARY_OUTPUT: release-evidence/Grabbr-${{ steps.version.outputs.version }}-dependency-audit-summary.json
+        run: npm run audit:dependencies
+      - name: Generate and validate CycloneDX SBOM
+        env:
+          SBOM_OUTPUT: release-evidence/Grabbr-${{ steps.version.outputs.version }}-CycloneDX.json
+        run: npm run sbom
+      - name: Upload dependency evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prepare-dependency-evidence-${{ github.run_id }}
+          path: release-evidence/*
+          if-no-files-found: error
+          retention-days: 14
+
+  macos-arm64:
+    name: macOS Apple Silicon arm64
+    needs: test
+    runs-on: macos-15
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - name: Assert native Apple Silicon runner
+        run: test "$(uname -m)" = "arm64"
+      - name: Inject release repository metadata
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: node -e "const fs=require('fs');const p=require('./package.json');p.grabbr={...(p.grabbr||{}),githubRepository:process.env.REPOSITORY};fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Build unpacked arm64 app
+        run: npx electron-builder --mac dir --arm64 --publish never -c.mac.identity=null
+      - name: Ad-hoc sign and strictly verify app
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="$(find release -type d -name 'Grabbr.app' -print -quit)"
+          test -n "$APP" && test -x "$APP/Contents/MacOS/Grabbr"
+          file "$APP/Contents/MacOS/Grabbr" | grep -q 'arm64'
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict --verbose=4 "$APP"
+          echo "APP=$APP" >> "$GITHUB_ENV"
+      - name: Packaged smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          RECEIPT="$RUNNER_TEMP/grabbr-macos-smoke.json"
+          LOG="$RUNNER_TEMP/grabbr-macos-smoke.log"
+          rm -f "$RECEIPT" "$LOG"
+          PROFILE="$RUNNER_TEMP/grabbr-macos-clean-profile"
+          rm -rf "$PROFILE"
+          GRABBR_PACKAGED_SMOKE=1 GRABBR_SMOKE_USER_DATA="$PROFILE" GRABBR_SMOKE_RESULT="$RECEIPT" "$APP/Contents/MacOS/Grabbr" >"$LOG" 2>&1 &
+          PID=$!
+          for _ in {1..60}; do
+            test -s "$RECEIPT" && break
+            kill -0 "$PID" 2>/dev/null || break
+            sleep 1
+          done
+          wait "$PID" || { cat "$LOG"; exit 1; }
+          test -s "$RECEIPT" || { cat "$LOG"; echo 'Smoke-receipt ontbreekt'; exit 1; }
+          node scripts/validate-smoke-receipt.js "$RECEIPT" darwin arm64
+      - name: Package ZIP and DMG
+        shell: bash
+        env:
+          VERSION: ${{ needs.test.outputs.version }}
+          SOURCE_COMMIT: ${{ inputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/Grabbr-${VERSION}-macOS-arm64.zip"
+          hdiutil create -volname "Grabbr ${VERSION}" -srcfolder "$APP" -ov -format UDZO "dist/Grabbr-${VERSION}-macOS-arm64.dmg"
+          test -s "dist/Grabbr-${VERSION}-macOS-arm64.zip"
+          test -s "dist/Grabbr-${VERSION}-macOS-arm64.dmg"
+      - name: Validate shipped macOS ZIP and DMG
+        shell: bash
+        env:
+          VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          set -euo pipefail
+          ZIP="dist/Grabbr-${VERSION}-macOS-arm64.zip"
+          DMG="dist/Grabbr-${VERSION}-macOS-arm64.dmg"
+          unzip -tq "$ZIP"
+          EXTRACTED="$RUNNER_TEMP/grabbr-shipped-zip"
+          rm -rf "$EXTRACTED" && mkdir -p "$EXTRACTED"
+          ditto -x -k "$ZIP" "$EXTRACTED"
+          ZIP_APP="$(find "$EXTRACTED" -type d -name 'Grabbr.app' -print -quit)"
+          test -n "$ZIP_APP" && codesign --verify --deep --strict --verbose=4 "$ZIP_APP"
+          RECEIPT="$RUNNER_TEMP/grabbr-shipped-macos-smoke.json"
+          LOG="$RUNNER_TEMP/grabbr-shipped-macos-smoke.log"
+           ZIP_PROFILE="$RUNNER_TEMP/grabbr-shipped-zip-clean-profile"
+           rm -rf "$ZIP_PROFILE"
+           GRABBR_PACKAGED_SMOKE=1 GRABBR_SMOKE_USER_DATA="$ZIP_PROFILE" GRABBR_SMOKE_RESULT="$RECEIPT" "$ZIP_APP/Contents/MacOS/Grabbr" >"$LOG" 2>&1 &
+          PID=$!
+          for _ in {1..90}; do test -s "$RECEIPT" && break; kill -0 "$PID" 2>/dev/null || break; sleep 1; done
+          wait "$PID" || { cat "$LOG"; exit 1; }
+          node scripts/validate-smoke-receipt.js "$RECEIPT" darwin arm64
+          MOUNT="$RUNNER_TEMP/grabbr-dmg-mount"
+          mkdir -p "$MOUNT"
+          hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT" "$DMG"
+          trap 'hdiutil detach "$MOUNT" >/dev/null 2>&1 || true' EXIT
+          DMG_APP="$(find "$MOUNT" -maxdepth 2 -type d -name 'Grabbr.app' -print -quit)"
+          test -n "$DMG_APP" && codesign --verify --deep --strict --verbose=4 "$DMG_APP"
+           DMG_RECEIPT="$RUNNER_TEMP/grabbr-shipped-dmg-smoke.json"
+           DMG_PROFILE="$RUNNER_TEMP/grabbr-shipped-dmg-clean-profile"
+           rm -rf "$DMG_PROFILE" "$DMG_RECEIPT"
+           GRABBR_PACKAGED_SMOKE=1 GRABBR_SMOKE_USER_DATA="$DMG_PROFILE" GRABBR_SMOKE_RESULT="$DMG_RECEIPT" "$DMG_APP/Contents/MacOS/Grabbr" >/tmp/grabbr-dmg-smoke.log 2>&1 &
+           PID=$!
+           for _ in {1..90}; do test -s "$DMG_RECEIPT" && break; kill -0 "$PID" 2>/dev/null || break; sleep 1; done
+           wait "$PID" || { cat /tmp/grabbr-dmg-smoke.log; exit 1; }
+           node scripts/validate-smoke-receipt.js "$DMG_RECEIPT" darwin arm64
+          hdiutil detach "$MOUNT"
+          trap - EXIT
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prepare-macos-arm64-${{ github.run_id }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  windows-x64:
+    name: Windows x64
+    needs: test
+    runs-on: windows-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - name: Assert native x64 runner
+        shell: pwsh
+        run: if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') { throw "Expected AMD64 runner" }
+      - name: Inject release repository metadata
+        shell: pwsh
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: node -e "const fs=require('fs');const p=require('./package.json');p.grabbr={...(p.grabbr||{}),githubRepository:process.env.REPOSITORY};fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Build unpacked, NSIS and portable x64
+        run: npx electron-builder --win dir nsis portable --x64 --publish never
+      - name: Packaged smoke test
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem release -Recurse -File -Filter 'Grabbr.exe' | Where-Object FullName -Match 'win-unpacked' | Select-Object -First 1
+          if (-not $exe) { throw 'Unpacked Grabbr.exe ontbreekt voor smoke-test' }
+          $receipt = Join-Path $env:RUNNER_TEMP 'grabbr-windows-smoke.json'
+          Remove-Item $receipt -Force -ErrorAction SilentlyContinue
+          $env:GRABBR_PACKAGED_SMOKE = '1'
+           $profile = Join-Path $env:RUNNER_TEMP 'grabbr-windows-clean-profile'
+           Remove-Item $profile -Recurse -Force -ErrorAction SilentlyContinue
+           $env:GRABBR_SMOKE_USER_DATA = $profile
+          $env:GRABBR_SMOKE_RESULT = $receipt
+          $process = Start-Process -FilePath $exe.FullName -PassThru
+          if (-not $process.WaitForExit(60000)) { Stop-Process -Id $process.Id -Force; throw 'Packaged smoke-test timeout' }
+          if ($process.ExitCode -ne 0) { throw "Packaged app eindigde met exitcode $($process.ExitCode)" }
+          if (-not (Test-Path $receipt)) { throw 'Smoke-receipt ontbreekt' }
+          node scripts/validate-smoke-receipt.js $receipt win32 x64
+      - name: Normalize and validate artifact names
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $setup = Get-ChildItem release -Recurse -File -Filter '*.exe' | Where-Object Name -Match 'Setup' | Select-Object -First 1
+          $portable = Get-ChildItem release -Recurse -File -Filter '*.exe' | Where-Object { $_.Name -NotMatch 'Setup|uninstall' -and $_.FullName -NotMatch 'win-unpacked' } | Select-Object -First 1
+          if (-not $setup) { throw 'NSIS Setup.exe artifact missing' }
+          if (-not $portable) { throw 'Portable.exe artifact missing' }
+          Copy-Item $setup.FullName "dist/Grabbr-$env:VERSION-Windows-x64-Setup.exe"
+          Copy-Item $portable.FullName "dist/Grabbr-$env:VERSION-Windows-x64-Portable.exe"
+          if ((Get-Item "dist/Grabbr-$env:VERSION-Windows-x64-Setup.exe").Length -eq 0) { throw 'Empty Setup artifact' }
+          if ((Get-Item "dist/Grabbr-$env:VERSION-Windows-x64-Portable.exe").Length -eq 0) { throw 'Empty Portable artifact' }
+      - name: Validate shipped Windows executables and portable runtime
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          $setup = Resolve-Path "dist/Grabbr-$env:VERSION-Windows-x64-Setup.exe"
+          $portable = Resolve-Path "dist/Grabbr-$env:VERSION-Windows-x64-Portable.exe"
+          foreach ($artifact in @($setup, $portable)) {
+            $stream = [System.IO.File]::OpenRead($artifact)
+            try { if ($stream.ReadByte() -ne 0x4D -or $stream.ReadByte() -ne 0x5A) { throw "Ongeldige Windows PE-header: $artifact" } }
+            finally { $stream.Dispose() }
+          }
+          $receipt = Join-Path $env:RUNNER_TEMP 'grabbr-shipped-windows-smoke.json'
+          Remove-Item $receipt -Force -ErrorAction SilentlyContinue
+          $env:GRABBR_PACKAGED_SMOKE = '1'
+           $profile = Join-Path $env:RUNNER_TEMP 'grabbr-shipped-portable-clean-profile'
+           Remove-Item $profile -Recurse -Force -ErrorAction SilentlyContinue
+           $env:GRABBR_SMOKE_USER_DATA = $profile
+          $env:GRABBR_SMOKE_RESULT = $receipt
+          $process = Start-Process -FilePath $portable -PassThru
+          for ($i = 0; $i -lt 120 -and -not (Test-Path $receipt); $i++) {
+            if ($process.HasExited) { break }
+            Start-Sleep -Seconds 1
+          }
+          if (-not (Test-Path $receipt)) {
+            if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+            throw 'Shipped Portable smoke-receipt ontbreekt'
+          }
+          if (-not $process.WaitForExit(10000)) { Stop-Process -Id $process.Id -Force; throw 'Shipped Portable stopte niet na smoke-test' }
+          if ($process.ExitCode -ne 0) { throw "Shipped Portable eindigde met exitcode $($process.ExitCode)" }
+          node scripts/validate-smoke-receipt.js $receipt win32 x64
+      - name: Clean-install and smoke-test the shipped Windows Setup
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          $setup = Resolve-Path "dist/Grabbr-$env:VERSION-Windows-x64-Setup.exe"
+          $installDirectory = Join-Path $env:RUNNER_TEMP 'Grabbr clean install'
+          Remove-Item $installDirectory -Recurse -Force -ErrorAction SilentlyContinue
+          $installer = Start-Process -FilePath $setup -ArgumentList @('/S', "/D=$installDirectory") -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "Setup silent install failed with exit code $($installer.ExitCode)" }
+          $installed = Get-ChildItem $installDirectory -Recurse -File -Filter 'Grabbr.exe' | Where-Object Name -EQ 'Grabbr.exe' | Select-Object -First 1
+          if (-not $installed) { throw 'Installed Grabbr.exe missing after Setup.' }
+          $receipt = Join-Path $env:RUNNER_TEMP 'grabbr-shipped-setup-smoke.json'
+          $profile = Join-Path $env:RUNNER_TEMP 'grabbr-shipped-setup-clean-profile'
+          Remove-Item $receipt -Force -ErrorAction SilentlyContinue
+          Remove-Item $profile -Recurse -Force -ErrorAction SilentlyContinue
+          $env:GRABBR_PACKAGED_SMOKE = '1'
+          $env:GRABBR_SMOKE_USER_DATA = $profile
+          $env:GRABBR_SMOKE_RESULT = $receipt
+          $process = Start-Process -FilePath $installed.FullName -PassThru
+          if (-not $process.WaitForExit(90000)) { Stop-Process -Id $process.Id -Force; throw 'Installed Setup app smoke-test timeout' }
+          if ($process.ExitCode -ne 0) { throw "Installed Setup app failed with exit code $($process.ExitCode)" }
+          node scripts/validate-smoke-receipt.js $receipt win32 x64
+          $uninstaller = Get-ChildItem $installDirectory -Recurse -File | Where-Object Name -Match '^Uninstall.*\.exe$' | Select-Object -First 1
+          if (-not $uninstaller) { throw 'Uninstaller missing after Setup.' }
+          $uninstall = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw "Silent uninstall failed with exit code $($uninstall.ExitCode)" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prepare-windows-x64-${{ github.run_id }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  ready:
+    name: READY FOR RELEASE
+    needs: [test, macos-arm64, windows-x64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit_sha }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          pattern: prepare-*
+          merge-multiple: true
+      - name: Generate, checksum and verify the exact candidate set
+        shell: bash
+        env:
+          VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          set -euo pipefail
+          rm -f "dist/Grabbr-${VERSION}-source-readiness.json"
+          node scripts/generate-artifact-manifest.js dist "$VERSION"
+          (cd dist && sha256sum \
+            "Grabbr-${VERSION}-macOS-arm64.zip" \
+            "Grabbr-${VERSION}-macOS-arm64.dmg" \
+            "Grabbr-${VERSION}-Windows-x64-Setup.exe" \
+            "Grabbr-${VERSION}-Windows-x64-Portable.exe" \
+            "Grabbr-${VERSION}-npm-audit-production.json" \
+            "Grabbr-${VERSION}-npm-audit-development.json" \
+            "Grabbr-${VERSION}-dependency-audit-summary.json" \
+            "Grabbr-${VERSION}-CycloneDX.json" \
+            "Grabbr-${VERSION}-artifact-manifest.json" > "Grabbr-${VERSION}-SHA256SUMS.txt")
+          node scripts/verify-release-artifacts.js dist "$VERSION"
+      - name: Publish READY result in the workflow summary
+        shell: bash
+        env:
+          VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          {
+            echo '# READY FOR RELEASE'
+            echo
+            echo "- Version: $VERSION"
+            echo "- Commit: ${{ inputs.commit_sha }}"
+            echo '- Source, protected CI, dependency, SBOM, macOS arm64 and Windows x64 gates passed.'
+            echo '- This workflow did not create a tag or release.'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-candidate-${{ needs.test.outputs.version }}-${{ inputs.commit_sha }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14

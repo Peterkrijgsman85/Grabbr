@@ -1,0 +1,36 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.join(__dirname, '..');
+const read = name => fs.readFileSync(path.join(root, name), 'utf8');
+const pkg = JSON.parse(read('package.json'));
+const lock = JSON.parse(read('package-lock.json'));
+
+test('Grabbr 1.0.0 legt Node 26 en npm 11 als één reproduceerbare toolchain vast', () => {
+  assert.equal(pkg.version, '1.0.0');
+  assert.deepEqual(pkg.engines, { node:'>=26 <27', npm:'>=11 <12' });
+  assert.match(pkg.packageManager, /^npm@11\./);
+  assert.equal(lock.version, pkg.version);
+  assert.equal(lock.packages[''].version, pkg.version);
+  assert.deepEqual(lock.packages[''].engines, pkg.engines);
+});
+
+test('lokale helpers stoppen vóór installatie bij een afwijkende Node- of npm-major', () => {
+  for (const name of ['generate-lockfile-macos.command','generate-lockfile-windows.bat','start-macos.command','start-windows.bat','build-macos-development-app.command']) {
+    const source = read(name);
+    assert.match(source, /Node(?:\.js)? 26/);
+    assert.match(source, /npm 11/);
+  }
+});
+
+test('CI en release bouwen uitsluitend met Node 26 en verifiëren de lockfile', () => {
+  for (const name of ['.github/workflows/ci.yml','.github/workflows/release.yml']) {
+    const source = read(name);
+    assert.doesNotMatch(source, /node-version:\s*24/);
+    assert.match(source, /node-version:\s*26/);
+    assert.match(source, /npm run lockfile:verify/);
+  }
+});
