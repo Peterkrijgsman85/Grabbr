@@ -14,30 +14,39 @@ function finding(name) {
   return review.findings.find(item => item.package === name);
 }
 
-test('production/runtime-audit is de harde high/critical releasegate', () => {
+test('production/runtime-audit blijft de harde high/critical releasegate', () => {
   assert.match(audit, /\['--omit=dev', '--audit-level=high'\]/);
   assert.match(audit, /productionCounts\.high \+ productionCounts\.critical/);
   assert.match(audit, /production\/runtime bevat high\/critical vulnerabilities/);
 });
 
-test('development/build high findings vereisen expliciete review en critical blijft blocker', () => {
+test('development high accepteert alleen een exacte tijdelijke review en critical blijft blocker', () => {
+  const entry = finding('tar');
+  assert.equal(review.schemaVersion, 2);
   assert.equal(review.release, pkg.version);
-  assert.equal(review.policy.developmentHigh, 'require-explicit-review');
+  assert.equal(review.policy.developmentHigh, 'require-exact-temporary-review');
   assert.equal(review.policy.developmentCritical, 'block');
+  assert.equal(entry.scope, 'development/build');
+  assert.equal(entry.decision, 'temporary-exception');
+  assert.deepEqual(entry.allowedVersions, ['7.5.24']);
+  assert.deepEqual(entry.expectedNodes, ['node_modules/tar']);
+  assert.equal(entry.auditRange, '<=8.0.1');
+  assert.equal(entry.requiresProductionAuditZero, true);
+  assert.ok(Date.parse(entry.validUntil) > Date.parse(review.reviewedAt));
+  assert.equal(entry.advisories.length, 20);
+  assert.ok(entry.advisories.includes('GHSA-9239-v992-p74f'));
+  assert.equal(entry.requiredLockPackages['node_modules/electron-builder'], pkg.devDependencies['electron-builder']);
+  assert.equal(entry.requiredLockPackages['node_modules/tar'], '7.5.24');
+  assert.match(audit, /evaluateTemporaryException/);
   assert.match(audit, /unreviewedHigh\.length > 0/);
   assert.match(audit, /developmentCritical\.length > 0/);
-  for (const name of ['tar','minimatch']) {
-    const entry = finding(name);
-    assert.ok(entry, `${name} review ontbreekt`);
-    assert.equal(entry.scope, 'development/build');
-    assert.equal(entry.decision, 'accepted-if-present');
-    assert.equal(entry.requiresProductionAuditZero, true);
-    assert.ok(Array.isArray(entry.advisories) && entry.advisories.length > 0);
-    assert.ok(entry.rationale.length >= 40);
-    assert.ok(entry.remediation.length >= 40);
-  }
-  assert.ok(finding('tar').advisories.includes('GHSA-25mm-r35j-6hgm'));
-  assert.ok(finding('minimatch').advisories.includes('GHSA-g3hv-75wg-m249'));
+});
+
+test('development moderate blijft zichtbaar in evidence maar is geen generieke high bypass', () => {
+  assert.equal(review.policy.developmentModerate, 'report-only-with-full-evidence');
+  assert.match(audit, /reportedModerate:developmentModerate/);
+  assert.match(audit, /moderate findings zijn report-only/);
+  assert.doesNotMatch(audit, /unreviewedModerate\.length > 0/);
 });
 
 test('veilige remediation gebruikt nooit force en behoudt Electron-contract', () => {

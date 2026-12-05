@@ -12,6 +12,9 @@ const { detectClipboardCapabilities, writePngToSystemClipboard } = require('./sr
 const { WindowRegistry, selectReusableWindow } = require('./src/window-registry.js');
 const { DEFAULT_ANNOTATION_SETTINGS, normalizeAnnotationSettings } = require('./src/annotation-settings.js');
 const { buildTrayTemplate } = require('./src/tray-menu.js');
+const { registerApplicationMenu } = require('./src/application-menu.js');
+const { createHistoryRevealHandler } = require('./src/history-reveal.js');
+const { settingsWindowBounds, normalizeSettingsSection } = require('./src/settings-window.js');
 const { loadRecentScreenshot } = require('./src/recent-screenshot.js');
 const { WindowLifecyclePolicy } = require('./src/window-lifecycle.js');
 const { OPEN_INTENTS, normalizeOpenIntent, shouldResetToHome } = require('./src/open-intent.js');
@@ -31,12 +34,13 @@ const { acquireSingleInstance } = require('./src/single-instance.js');
 const { ShortcutManager } = require('./src/shortcut-manager.js');
 const { CaptureActionDispatcher } = require('./src/capture-action-dispatcher.js');
 const { HistoryStore } = require('./src/history-store.js');
-const { encodeProject, decodeProject, bufferToDataUrl } = require('./src/project-format.js');
+const { encodeProject, decodeProject, bufferToDataUrl, MAX_PROJECT_BYTES } = require('./src/project-format.js');
 const { projectDecision } = require('./src/project-policy.js');
 const { captureSize, planDisplayOverlays } = require('./src/multi-display.js');
 const packageMetadata = require('./package.json');
 const { resolveAppIdentity, isolatedUserDataPath, defaultPicturesPath } = require('./src/app-identity.js');
-const { installBrowserWindowSecurity } = require('./src/browser-window-security.js');
+const { installBrowserWindowSecurity, installSessionSecurity } = require('./src/browser-window-security.js');
+const { createIpcRegistrar } = require('./src/ipc-security.js');
 const { schedulePackagedSmoke } = require('./src/packaged-smoke.js');
 
 const appIdentity = resolveAppIdentity(packageMetadata);
@@ -76,6 +80,7 @@ const isMac = process.platform === 'darwin';
 const lifecyclePolicy = new WindowLifecyclePolicy();
 let shortcutManager = null;
 let historyStore = null;
+let historyRevealHandler = null;
 let regionSelectionWon = false;
 const pendingProjectFiles = [];
 let runtimeReady = false;
@@ -83,6 +88,8 @@ let deferredSecondInstance = null;
 let lastActiveAnnotationWindow = null;
 const annotationFlushWaiters = new Map();
 const captureActionDispatcher = new CaptureActionDispatcher();
+const approvedStorageDirectories = new Set();
+const approvedOutputPaths = new Set();
 let quitFlushInProgress = false;
 let quitFlushComplete = false;
 
@@ -112,6 +119,7 @@ async function loadSettings() {
     recent = { lastSavedPath: null };
   }
   await fs.mkdir(storage.directory, { recursive: true }).catch(() => {});
+  approvedStorageDirectories.add(path.resolve(storage.directory));
 }
 
 async function saveSettings() {
@@ -125,6 +133,8 @@ async function saveSettings() {
 
 async function recordLastSavedPath(filePath) {
   lastSavedPath = filePath;
+  approvedOutputPaths.add(path.resolve(filePath));
+  while (approvedOutputPaths.size > 100) approvedOutputPaths.delete(approvedOutputPaths.values().next().value);
   recent = { lastSavedPath: filePath };
   await saveSettings();
 }
@@ -259,12 +269,18 @@ function windowOptions(title) {
     backgroundColor: '#11131a',
     title,
     icon: path.join(__dirname, 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
-    autoHideMenuBar: !isMac,
+    autoHideMenuBar: process.platform !== 'win32',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      webviewTag: false,
+      navigateOnDragDrop: false,
+      safeDialogs: true,
+      spellcheck: false
     }
   };
   if (isMac) {
@@ -583,15 +599,37 @@ function trayMenuIcons(){
   }
   return result;
 }
-function openSettingsWindow(){
-  if(settingsWindow&&!settingsWindow.isDestroyed()){settingsWindow.show();settingsWindow.focus();settingsWindow.webContents.send('settings:open');return settingsWindow;}
-  settingsWindow=new BrowserWindow({...windowOptions('Grabbr — Instellingen'),width:820,height:680,minWidth:720,minHeight:580});
+function openSettingsWindow(section='general'){
+  const selectedSection=normalizeSettingsSection(section);
+  if(settingsWindow&&!settingsWindow.isDestroyed()){if(settingsWindow.isMinimized?.())settingsWindow.restore();settingsWindow.show();settingsWindow.focus();settingsWindow.webContents.send('settings:open',{section:selectedSection});return settingsWindow;}
+  const cursorPoint=screen.getCursorScreenPoint();
+  const display=screen.getDisplayNearestPoint(cursorPoint);
+  const bounds=settingsWindowBounds(display?.workAreaSize);
+  settingsWindow=new BrowserWindow({...windowOptions('Grabbr — Instellingen'),...bounds,useContentSize:true});
   const settingsWebContentsId=settingsWindow.webContents.id;
   secureLocalWindow(settingsWindow);
   settingsWindow.setContentProtection(general.hideGrabbrDuringCapture);
-  settingsWindow.loadFile(path.join(__dirname,'src','index.html'),{query:{mode:'settings'}});
-  settingsWindow.once('ready-to-show',()=>{settingsWindow.show();settingsWindow.focus();settingsWindow.webContents.send('settings:open');});
+  settingsWindow.loadFile(path.join(__dirname,'src','index.html'),{query:{mode:'settings',section:selectedSection}});
+  settingsWindow.once('ready-to-show',()=>{settingsWindow.show();settingsWindow.focus();settingsWindow.webContents.send('settings:open',{section:selectedSection});});
   settingsWindow.on('closed',()=>{rendererReadyWindows.delete(settingsWebContentsId);settingsWindow=null;});return settingsWindow;
+}
+function openHelpWindow(){
+  return openSettingsWindow('help');
+}
+async function openProjectDialog(parent=BrowserWindow.getFocusedWindow()||mainWindow){
+  const result=await dialog.showOpenDialog(parent||undefined,{title:'Grabbr-project openen',properties:['openFile'],filters:[{name:'Grabbr-project',extensions:['grabbr']}]});
+  if(result.canceled||!result.filePaths[0])return{canceled:true};
+  return openProjectFile(result.filePaths[0],{requester:parent||null});
+}
+function installApplicationMenu(){
+  const menuIcons=trayMenuIcons();
+  return registerApplicationMenu(Menu,process.platform,{
+    openProject:()=>openProjectDialog().catch(error=>showLastScreenshotMessage(`Project openen mislukt: ${error.message}`)),
+    openSettings:()=>openSettingsWindow(),
+    openHelp:()=>openHelpWindow(),
+    quit:()=>{app.isQuitting=true;app.quit();},
+    settingsIcon:menuIcons.settings
+  });
 }
 function refreshTrayMenu(){
   if(!tray)return;
@@ -602,6 +640,7 @@ function refreshTrayMenu(){
     captureOcr: () => showCapture('ocr'),
     openLastScreenshot: () => openLastScreenshot(),
     openSettings:()=>openSettingsWindow(),
+    openHelp:()=>openHelpWindow(),
     openApp: () => { openGrabbrHome({source:'tray'}).catch(error=>console.error('Grabbr openen mislukt:',error)); },
     quit: () => { app.isQuitting = true; app.quit(); }
   },{shortcuts,icons:trayMenuIcons()})));
@@ -686,7 +725,18 @@ async function beginRegionCapture(requester = activeGrabbrWindow(), action = 'ca
       backgroundColor: '#05070b', alwaysOnTop: true, skipTaskbar: true,
       resizable: false, movable: false, minimizable: false, maximizable: false,
       fullscreenable: false, enableLargerThanScreen: true, hasShadow: false,
-      webPreferences: { preload: path.join(__dirname, 'overlay-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+      webPreferences: {
+        preload: path.join(__dirname, 'overlay-preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        webSecurity: true,
+        allowRunningInsecureContent: false,
+        webviewTag: false,
+        navigateOnDragDrop: false,
+        safeDialogs: true,
+        spellcheck: false
+      }
     });
     secureLocalWindow(overlayWindow);
     overlayWindows.set(plan.displayId,overlayWindow);
@@ -713,6 +763,7 @@ function closeOverlay(){ closeAllOverlays(); }
 async function openProjectFile(filePath, options = {}) {
   try {
     const resolved=path.resolve(filePath);if(path.extname(resolved).toLowerCase()!=='.grabbr')throw new Error('Kies een .grabbr-projectbestand.');
+    const fileInfo=await fs.stat(resolved);if(!fileInfo.isFile()||fileInfo.size<1||fileInfo.size>MAX_PROJECT_BYTES)throw new Error('Het projectbestand is leeg, geen regulier bestand of groter dan de toegestane limiet.');
     const project=decodeProject(await fs.readFile(resolved));
     const historyItem=options.historyItem||null;
     const opened=await openAnnotationPayload({dataUrl:project.currentDataUrl,originalDataUrl:project.sourceDataUrl,scene:project.scene,name:historyItem?.name||project.manifest.name||path.basename(resolved,'.grabbr'),shadow:project.scene.shadow?.enabled===true,coordinateSpace:project.scene.coordinateSpace,projectPath:resolved,skipAutoSave:true,captureType:historyItem?.captureType||'project',historyId:historyItem?.id||null,capturedAt:historyItem?.capturedAt||null,historyMode:historyItem?'existing':'none',openIntent:historyItem?OPEN_INTENTS.HISTORY:OPEN_INTENTS.PROJECT,idMigration:project.idMigration},options.requester||null);
@@ -735,6 +786,7 @@ app.on('open-file',(event,filePath)=>{event.preventDefault();if(!app.isReady())p
 if (instanceController.acquired) app.whenReady().then(async () => {
   await loadSettings();
   historyStore=new HistoryStore(path.join(app.getPath('userData'),'history'),fs,50);await historyStore.init();
+  historyRevealHandler=createHistoryRevealHandler({historyStore,fs,shell,platform:process.platform});
   shortcutManager=new ShortcutManager(globalShortcut,{ window: () => showCapture('window'), region: () => showCapture('region'), screen: () => showCapture('screen'), ocr: () => showCapture('ocr') },validateSettings);shortcutManager.markReady();
   const loginOptions=isSupportedPlatform(process.platform)?loginItemOptions(process.platform,process.execPath,startup.openAtLogin):null;
   const launchState=isSupportedPlatform(process.platform)?(process.platform==='win32'?app.getLoginItemSettings({path:loginOptions.path,args:loginOptions.args}):app.getLoginItemSettings()):{};
@@ -743,6 +795,7 @@ if (instanceController.acquired) app.whenReady().then(async () => {
   const startupResult = applyStartupPreference(startup.openAtLogin);
   if (!startupResult.ok && startup.openAtLogin) console.warn(startupResult.reason);
   if (isMac) app.dock?.setIcon(path.join(__dirname, 'assets', 'icon.png'));
+  installSessionSecurity(session.defaultSession,{onBlocked:details=>{if(!app.isPackaged)console.warn(`[Grabbr security] ${details.kind} geblokkeerd.`);}});
   session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
     const selection = pendingCapture;
     pendingCapture = null;
@@ -755,7 +808,7 @@ if (instanceController.acquired) app.whenReady().then(async () => {
       console.error('Capturebron kon niet worden voorbereid:', error); callback(null);
     }
   });
-  createWindow({startHidden}); createTray(); registerShortcuts(shortcuts);
+  installApplicationMenu();createWindow({startHidden}); createTray(); registerShortcuts(shortcuts);
   runtimeReady=true;
   const pendingInstance=instanceController.consumePending();if(pendingInstance)focusOrOpenSecondInstance(pendingInstance);
   if(deferredSecondInstance){const details=deferredSecondInstance;deferredSecondInstance=null;focusOrOpenSecondInstance(details);}
@@ -778,6 +831,14 @@ app.on('before-quit', event => {
 });
 app.on('window-all-closed', () => { if (lifecyclePolicy.shouldQuitOnAllWindowsClosed(Boolean(tray))) app.quit(); });
 
+const rawIpcRegistration = { handle: ipcMain.handle.bind(ipcMain), on: ipcMain.on.bind(ipcMain) };
+const ipcRegistrar = createIpcRegistrar(rawIpcRegistration, {
+  allowedRoots: [path.join(__dirname, 'src')],
+  onBlocked: details => { if (!app.isPackaged) console.warn(`[Grabbr security] IPC ${details.channel} geblokkeerd: ${details.reason}`); }
+});
+ipcMain.handle = ipcRegistrar.handle;
+ipcMain.on = ipcRegistrar.on;
+
 ipcMain.handle('app:info', () => ({
   platform: process.platform,
   version: app.getVersion(),
@@ -794,9 +855,15 @@ ipcMain.handle('window:renderer-ready', event => {
 });
 ipcMain.handle('annotation:get-initial', event => annotationPayloads.get(event.sender.id) || null);
 ipcMain.handle('annotation:open', async (event, payload) => openAnnotationPayload(payload,BrowserWindow.fromWebContents(event.sender)));
-ipcMain.handle('project:open-dialog',async event=>{const parent=BrowserWindow.fromWebContents(event.sender)||mainWindow;const result=await dialog.showOpenDialog(parent,{title:'Grabbr-project openen',properties:['openFile'],filters:[{name:'Grabbr-project',extensions:['grabbr']}]});if(result.canceled||!result.filePaths[0])return{canceled:true};return openProjectFile(result.filePaths[0],{requester:parent});});
+ipcMain.handle('project:open-dialog',async event=>openProjectDialog(BrowserWindow.fromWebContents(event.sender)||mainWindow));
 ipcMain.on('annotation:flush-complete',(event,{token,result}={})=>{const waiter=annotationFlushWaiters.get(token);if(!waiter||waiter.senderId!==event.sender.id)return;annotationFlushWaiters.delete(token);waiter.resolve(result?.ok===false?{ok:false,reason:result.reason||'Projectautosave is mislukt.'}:{ok:true});});
-ipcMain.handle('annotation:update-context',(event,context={})=>{const current=annotationPayloads.get(event.sender.id);if(!current)return{ok:false};annotationPayloads.set(event.sender.id,{...current,historyId:typeof context.historyId==='string'?context.historyId:current.historyId,projectPath:typeof context.projectPath==='string'?context.projectPath:current.projectPath});return{ok:true};});
+ipcMain.handle('annotation:update-context',(event,context={})=>{
+  const current=annotationPayloads.get(event.sender.id);if(!current)return{ok:false};
+  const requestedHistory=typeof context.historyId==='string'?historyStore?.get(context.historyId):null;
+  const historyId=requestedHistory?.id||current.historyId||null;
+  const trustedProject=requestedHistory?.projectPath&&context.projectPath===requestedHistory.projectPath?requestedHistory.projectPath:current.projectPath||null;
+  annotationPayloads.set(event.sender.id,{...current,historyId,projectPath:trustedProject});return{ok:true,historyId,projectPath:trustedProject};
+});
 ipcMain.handle('window:close-self', event => {
   const win = BrowserWindow.fromWebContents(event.sender);
   if (!win || !annotationWindows.has(win)) return { ok: false, reason: 'Alleen een annotatievenster kan zichzelf na kopiëren sluiten.' };
@@ -819,11 +886,13 @@ ipcMain.handle('settings:reset-shortcuts', async () => { const result = register
 ipcMain.handle('settings:choose-storage-directory', async event => {
   const parent = BrowserWindow.fromWebContents(event.sender) || mainWindow;
   const result = await dialog.showOpenDialog(parent, { title: 'Kies de standaard opslagmap', defaultPath: storage.directory || app.getPath('pictures'), properties: ['openDirectory', 'createDirectory'] });
-  return result.canceled || !result.filePaths[0] ? { canceled: true } : { canceled: false, directory: result.filePaths[0] };
+  if(result.canceled||!result.filePaths[0])return{canceled:true};
+  const directory=path.resolve(result.filePaths[0]);approvedStorageDirectories.add(directory);return{canceled:false,directory};
 });
 ipcMain.handle('settings:update-storage', async (_event, next) => {
   const directory = typeof next?.directory === 'string' ? path.resolve(next.directory) : storage.directory;
   if (!directory) return { ok: false, reason: 'Kies eerst een opslagmap.' };
+  if(!approvedStorageDirectories.has(directory)&&directory!==path.resolve(storage.directory))return{ok:false,reason:'Kies de opslagmap eerst via de mapdialoog.'};
   try {
     await fs.mkdir(directory, { recursive: true }); await fs.access(directory);
     storage = { autoSave: next.autoSave !== false, directory };
@@ -845,6 +914,8 @@ ipcMain.handle('settings:update-carousel',async(_event,expanded)=>{general.recen
 ipcMain.handle('settings:update-color-presets',async(_event,presets)=>{editorSettings={...editorSettings,colorPresets:normalizePersonalPresets(presets)};await saveSettings();broadcastSettings();return{ok:true,colorPresets:[...editorSettings.colorPresets]};});
 ipcMain.handle('settings:update-last-capture',async(_event,mode)=>{if(!['window','region','screen','ocr'].includes(mode))return{ok:false,reason:'Onbekende capturemodus.'};general.lastCaptureMode=mode;await saveSettings();broadcastSettings();return{ok:true,mode};});
 ipcMain.handle('settings:update-all',async(_event,next)=>{
+  const requestedDirectory=typeof next?.storage?.directory==='string'?path.resolve(next.storage.directory):path.resolve(storage.directory);
+  if(!approvedStorageDirectories.has(requestedDirectory)&&requestedDirectory!==path.resolve(storage.directory))return{ok:false,reason:'Kies de opslagmap eerst via de mapdialoog.'};
   const shortcutResult=registerShortcuts(next.shortcuts||shortcuts); if(!shortcutResult.ok)return shortcutResult;
   const migrated=migrateSettings({...next,shortcuts:shortcutResult.shortcuts,recent},storage.directory);
   const startupResult=applyStartupPreference(migrated.general.startup); if(!startupResult.ok)return startupResult;
@@ -878,7 +949,7 @@ ipcMain.handle('capture:start-region', async event => {
 ipcMain.handle('capture:start-ocr',async event=>{const requester=BrowserWindow.fromWebContents(event.sender)||activeGrabbrWindow();try{await beginRegionCapture(requester,'ocr');return{ok:true};}catch(error){restoreRegionRequester();if(requester&&!requester.isDestroyed()){requester.show();requester.focus();}return{ok:false,reason:error.message};}});
 ipcMain.handle('capture:hide-grabbr-windows',event=>{
   if(!general.hideGrabbrDuringCapture)return {hidden:false};
-  const hidden=[];for(const win of new Set([mainWindow,...annotationWindows.values()]))if(win&&!win.isDestroyed()&&win.isVisible()){hidden.push(win);win.hide();}
+  const hidden=[];for(const win of new Set([mainWindow,settingsWindow,...annotationWindows.values()]))if(win&&!win.isDestroyed()&&win.isVisible()){hidden.push(win);win.hide();}
   captureHiddenWindows.set(event.sender.id,hidden);return {hidden:true};
 });
 ipcMain.handle('capture:restore-grabbr-windows',event=>{
@@ -951,22 +1022,22 @@ ipcMain.handle('window:hide', event => { BrowserWindow.fromWebContents(event.sen
 
 ipcMain.handle('project:save',async(event,payload)=>{
   const win=BrowserWindow.fromWebContents(event.sender);if(!win||!annotationWindows.has(win))return{saved:false,reason:'Alleen een annotatievenster kan een project bewaren.'};
-  const historyItem=payload.historyId?historyStore?.get(payload.historyId):null;const existing=payload.existingProjectPath||historyItem?.projectPath||null;const decision=projectDecision(payload.scene,payload.trigger,existing);if(!decision.create)return{saved:false,retained:decision.retain,reason:decision.reason,projectPath:existing};
-  try{const projectPath=existing||await uniqueProjectPath(payload.preferredBasePath,payload.name);const bytes=encodeProject({scene:payload.scene,sourceDataUrl:payload.sourceDataUrl,currentDataUrl:payload.currentDataUrl,previewDataUrl:payload.previewDataUrl,name:payload.name});await atomicWriteFile(projectPath,bytes);if(payload.historyId&&historyStore)await historyStore.update(payload.historyId,{projectPath});return{saved:true,projectPath};}catch(error){return{saved:false,reason:`Project opslaan mislukt: ${error.message}`};}
+  const context=annotationPayloads.get(event.sender.id)||{};const historyId=context.historyId||payload.historyId||null;const historyItem=historyId?historyStore?.get(historyId):null;const requestedExisting=payload.existingProjectPath||historyItem?.projectPath||null;const existing=requestedExisting&&(requestedExisting===context.projectPath||requestedExisting===historyItem?.projectPath)?requestedExisting:context.projectPath||null;const decision=projectDecision(payload.scene,payload.trigger,existing);if(!decision.create)return{saved:false,retained:decision.retain,reason:decision.reason,projectPath:existing};
+  try{const requestedBase=typeof payload.preferredBasePath==='string'?path.resolve(payload.preferredBasePath):null;const preferredBasePath=requestedBase&&approvedOutputPaths.has(requestedBase)?requestedBase:null;const projectPath=existing||await uniqueProjectPath(preferredBasePath,payload.name);const bytes=encodeProject({scene:payload.scene,sourceDataUrl:payload.sourceDataUrl,currentDataUrl:payload.currentDataUrl,previewDataUrl:payload.previewDataUrl,name:payload.name});await atomicWriteFile(projectPath,bytes);approvedOutputPaths.add(path.resolve(projectPath));annotationPayloads.set(event.sender.id,{...context,historyId,projectPath});if(historyId&&historyStore)await historyStore.update(historyId,{projectPath});return{saved:true,projectPath};}catch(error){return{saved:false,reason:`Project opslaan mislukt: ${error.message}`};}
 });
 
 ipcMain.handle('history:register',async(_event,payload)=>{
   if(!historyStore)throw new Error('Screenshotgeschiedenis is nog niet gereed.');
-  const image=nativeImage.createFromDataURL(payload.previewDataUrl||payload.dataUrl);if(image.isEmpty())throw new Error('Ongeldige history-afbeelding.');const size=image.getSize();const width=Math.min(360,size.width);const preview=image.resize({width,quality:'good'}).toDataURL();
-  return historyStore.register({...payload,previewDataUrl:preview});
+  const image=nativeImage.createFromDataURL(payload.previewDataUrl||payload.dataUrl);if(image.isEmpty())throw new Error('Ongeldige history-afbeelding.');const size=image.getSize();const width=Math.min(360,size.width);const preview=image.resize({width,quality:'good'}).toDataURL();const exportPath=typeof payload.exportPath==='string'&&approvedOutputPaths.has(path.resolve(payload.exportPath))?path.resolve(payload.exportPath):null;
+  return historyStore.register({...payload,previewDataUrl:preview,exportPath,projectPath:null});
 });
-ipcMain.handle('history:update',async(_event,{id,patch})=>historyStore?.update(id,patch));
+ipcMain.handle('history:update',async(event,{id,patch})=>{const context=annotationPayloads.get(event.sender.id)||{};const safePatch={};if(typeof patch?.name==='string')safePatch.name=patch.name;if(patch?.metadata&&typeof patch.metadata==='object')safePatch.metadata=patch.metadata;if(typeof patch?.exportPath==='string'&&approvedOutputPaths.has(path.resolve(patch.exportPath)))safePatch.exportPath=path.resolve(patch.exportPath);if(typeof patch?.projectPath==='string'&&context.projectPath===path.resolve(patch.projectPath))safePatch.projectPath=context.projectPath;return historyStore?.update(id,safePatch);});
 ipcMain.handle('history:list',async()=>{
   if(!historyStore)return[];const items=await historyStore.listWithAvailability();const output=[];for(const item of items){let previewDataUrl=null;if(item.available.preview)try{previewDataUrl=bufferToDataUrl(await fs.readFile(item.previewPath),'image/png');}catch{}output.push({...item,previewDataUrl});}return output;
 });
 ipcMain.handle('history:open',async(event,id)=>{
   const requester=BrowserWindow.fromWebContents(event.sender);const item=historyStore?.get(id);if(!item)return{ok:false,reason:'History-item bestaat niet meer.'};const flushed=await flushBeforeHistoryOpen(id,requester);if(!flushed.ok)return flushed;if(flushed.noOp)return flushed;const available=await historyStore.availability(item);if(available.project)return openProjectFile(item.projectPath,{historyItem:item,requester});if(!available.source)return{ok:false,reason:'De bronafbeelding en het projectbestand ontbreken.'};try{const image=nativeImage.createFromBuffer(await fs.readFile(item.sourcePath));if(image.isEmpty())throw new Error('Onleesbare bronafbeelding.');return openAnnotationPayload({dataUrl:image.toDataURL(),name:item.name,shadow:false,skipAutoSave:true,historyId:item.id,capturedAt:item.capturedAt,captureType:item.captureType,historyMode:'existing',openIntent:OPEN_INTENTS.HISTORY},requester);}catch(error){return{ok:false,reason:error.message};}
 });
-ipcMain.handle('history:show',async(_event,id)=>{const item=historyStore?.get(id);if(!item)return{ok:false,reason:'History-item bestaat niet meer.'};const available=await historyStore.availability(item);const filePath=available.project?item.projectPath:available.export?item.exportPath:available.source?item.sourcePath:null;if(!filePath)return{ok:false,reason:'Er is geen bestaand bestand om te tonen.'};shell.showItemInFolder(filePath);return{ok:true};});
+ipcMain.handle('history:show',async(_event,id)=>historyRevealHandler?historyRevealHandler(id):{ok:false,reason:'Screenshotgeschiedenis is nog niet gereed.'});
 ipcMain.handle('history:copy',async(_event,id)=>{const item=historyStore?.get(id);if(!item)return{ok:false,reason:'History-item bestaat niet meer.'};const available=await historyStore.availability(item);const filePath=available.export?item.exportPath:available.source?item.sourcePath:null;if(!filePath)return{ok:false,reason:'De afbeelding ontbreekt.'};try{const image=nativeImage.createFromBuffer(await fs.readFile(filePath));if(image.isEmpty())throw new Error('De afbeelding is onleesbaar.');return writePngToSystemClipboard(image.toPNG(),{electronClipboard,nativeImage,platform:process.platform,electronVersion:process.versions.electron||null,nodeVersion:process.versions.node||null,afterCopy:'copy'});}catch(error){return{ok:false,reason:error.message};}});
 ipcMain.handle('history:delete',async(_event,id)=>({ok:Boolean(await historyStore?.remove(id))}));

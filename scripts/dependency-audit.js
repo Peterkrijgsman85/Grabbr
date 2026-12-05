@@ -2,7 +2,9 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
+const { evaluateTemporaryException } = require('./security-review');
 const pkg = require('../package.json');
 const lock = require('../package-lock.json');
 const review = require('../security/dependency-audit-review.json');
@@ -11,7 +13,7 @@ if (Object.keys(lock.packages || {}).length <= 50) {
   console.error('Dependency-audit geblokkeerd: package-lock.json bevat geen volledige dependencyboom.');
   process.exit(1);
 }
-if (review.release !== pkg.version || review.schemaVersion !== 1 || !Array.isArray(review.findings)) {
+if (review.release !== pkg.version || review.schemaVersion !== 2 || !Array.isArray(review.findings)) {
   console.error('Dependency-audit geblokkeerd: security/dependency-audit-review.json is ongeldig of hoort niet bij deze release.');
   process.exit(1);
 }
@@ -47,20 +49,6 @@ function counts(report) {
   return Object.fromEntries(['info','low','moderate','high','critical','total'].map(key => [key, Number(value[key] || 0)]));
 }
 
-function reviewFor(finding) {
-  return review.findings.find(entry =>
-    entry.package === finding.package &&
-    entry.severity === finding.severity &&
-    entry.scope === 'development/build' &&
-    entry.decision === 'accepted-if-present' &&
-    entry.requiresProductionAuditZero === true &&
-    typeof entry.rationale === 'string' && entry.rationale.length >= 40 &&
-    typeof entry.remediation === 'string' && entry.remediation.length >= 40 &&
-    Array.isArray(entry.advisories) && finding.advisories.length > 0 &&
-    finding.advisories.every(advisory => entry.advisories.includes(advisory))
-  );
-}
-
 function auditFindings(report) {
   return Object.entries(report.vulnerabilities).map(([name, value]) => ({
     package:name,
@@ -79,7 +67,7 @@ let production;
 let development;
 try {
   production = runAudit('Production/runtime', ['--omit=dev', '--audit-level=high'], productionOutput);
-  development = runAudit('Development/build', ['--audit-level=high'], developmentOutput);
+  development = runAudit('Development/build', ['--audit-level=moderate'], developmentOutput);
 } catch (error) {
   console.error(error.message);
   process.exit(1);
@@ -91,13 +79,20 @@ const productionBlockers = productionCounts.high + productionCounts.critical;
 const developmentFindings = auditFindings(development.report);
 const developmentCritical = developmentFindings.filter(item => item.severity === 'critical');
 const developmentHigh = developmentFindings.filter(item => item.severity === 'high');
-const reviewedHigh = developmentHigh.filter(item => reviewFor(item));
-const unreviewedHigh = developmentHigh.filter(item => !reviewFor(item));
+const developmentModerate = developmentFindings.filter(item => item.severity === 'moderate');
+const highEvaluations = developmentHigh.map(finding => ({
+  finding,
+  evaluation:evaluateTemporaryException({ finding, review, lock, pkg, productionCounts, now:new Date() })
+}));
+const reviewedHigh = highEvaluations.filter(item => item.evaluation.accepted);
+const unreviewedHigh = highEvaluations.filter(item => !item.evaluation.accepted);
+const lockfileSha256 = crypto.createHash('sha256').update(fs.readFileSync(path.resolve('package-lock.json'))).digest('hex');
 
 const summary = {
-  schemaVersion:1,
+  schemaVersion:2,
   release:pkg.version,
   generatedAt:new Date().toISOString(),
+  toolchain:{node:process.version,npm:process.env.npm_config_user_agent||null,lockfileSha256},
   policy:review.policy,
   production:{
     command:'npm audit --omit=dev --audit-level=high',
@@ -106,12 +101,13 @@ const summary = {
     hardBlockers:productionBlockers
   },
   development:{
-    command:'npm audit --audit-level=high',
+    command:'npm audit --audit-level=moderate',
     output:path.basename(developmentOutput),
     counts:developmentCounts,
     criticalBlockers:developmentCritical,
-    reviewedHigh:reviewedHigh.map(item => ({ ...item, review:reviewFor(item) })),
-    unreviewedHigh
+    reviewedHigh:reviewedHigh.map(({ finding, evaluation }) => ({ ...finding, review:evaluation.entry, installedVersions:evaluation.installedVersions })),
+    unreviewedHigh:unreviewedHigh.map(({ finding, evaluation }) => ({ ...finding, rejectionReasons:evaluation.reasons })),
+    reportedModerate:developmentModerate
   },
   reviewSource:'security/dependency-audit-review.json',
   result:productionBlockers === 0 && developmentCritical.length === 0 && unreviewedHigh.length === 0 ? 'pass' : 'block'
@@ -133,9 +129,13 @@ if (developmentCritical.length > 0) {
   process.exit(1);
 }
 if (unreviewedHigh.length > 0) {
-  console.error(`Releasegate geblokkeerd: development/build high findings zonder expliciete review: ${unreviewedHigh.map(item => item.package).join(', ')}`);
+  const details = unreviewedHigh.map(({ finding, evaluation }) => `${finding.package} (${evaluation.reasons.join(', ')})`).join('; ');
+  console.error(`Releasegate geblokkeerd: development/build high findings zonder geldige, nauw begrensde review: ${details}`);
   process.exit(1);
 }
 if (reviewedHigh.length > 0) {
-  console.warn(`Beoordeelde development/build high findings (geen runtime-blocker bij production=0): ${reviewedHigh.map(item => item.package).join(', ')}`);
+  console.warn(`Tijdelijk beoordeelde development/build high findings: ${reviewedHigh.map(item => `${item.finding.package}@${item.evaluation.installedVersions.join('+')}`).join(', ')}`);
+}
+if (developmentModerate.length > 0) {
+  console.warn(`Development/build moderate findings zijn report-only en blijven volledig in evidence/SBOM zichtbaar: ${developmentModerate.map(item => item.package).join(', ')}`);
 }

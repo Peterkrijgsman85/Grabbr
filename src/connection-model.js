@@ -11,9 +11,16 @@
   const ANCHOR_IDS = Object.freeze(['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']);
   const ENDPOINT_IDS = Object.freeze(['start', 'end']);
   const CONNECTOR_TYPES = new Set(['arrow', 'line']);
+  const STEP_TYPE = 'step';
   const ANCHOR_TARGET_TYPES = new Set(['rect', 'ellipse']);
   const ANCHOR_TARGET_GEOMETRY = Object.freeze({ rect:'box', ellipse:'ellipse' });
-  const SNAP_DISTANCE = 12;
+  // Interaction radii are expressed in visible CSS pixels. Callers that work
+  // in document coordinates provide screenScale so zoom and display DPR never
+  // change the perceived magnetic distance.
+  const SNAP_DISTANCE = 30;
+  const ANCHOR_FEEDBACK_DISTANCE = 60;
+  const STEP_SNAP_DISTANCE = SNAP_DISTANCE;
+  const STEP_ANCHOR_FEEDBACK_DISTANCE = ANCHOR_FEEDBACK_DISTANCE;
   const ENDPOINT_KEYS = Object.freeze({
     start: Object.freeze({ x: 'x1', y: 'y1' }),
     end: Object.freeze({ x: 'x2', y: 'y2' })
@@ -23,6 +30,7 @@
 
   function clone(value) { return JSON.parse(JSON.stringify(value)); }
   function isConnector(value) { return CONNECTOR_TYPES.has(typeof value === 'string' ? value : value?.type); }
+  function isStep(value) { return (typeof value === 'string' ? value : value?.type) === STEP_TYPE; }
   function supportsAnchors(value) { return ANCHOR_TARGET_TYPES.has(typeof value === 'string' ? value : value?.type); }
   function validEndpoint(endpoint) { return ENDPOINT_IDS.includes(endpoint); }
   function validAnchor(anchor) { return ANCHOR_IDS.includes(anchor); }
@@ -85,23 +93,43 @@
     return supportsAnchors(target) && typeof target?.id === 'string' && target.id.length > 0 && target.hidden !== true && target.visible !== false;
   }
 
+  function candidateScreenScale(options = {}) {
+    const scale=options.screenScale||{};
+    const x=Number(scale.x??scale.scaleX),y=Number(scale.y??scale.scaleY);
+    return{x:Number.isFinite(x)&&x>0?x:1,y:Number.isFinite(y)&&y>0?y:1};
+  }
+
   function snapCandidate(annotations, point, options = {}) {
     if (!point || !Number.isFinite(Number(point.x)) || !Number.isFinite(Number(point.y))) return null;
     const maxDistance = Number.isFinite(Number(options.distance)) ? Math.max(0, Number(options.distance)) : SNAP_DISTANCE;
+    const screenScale=candidateScreenScale(options);
     const excluded = new Set(Array.isArray(options.excludeIds) ? options.excludeIds : [options.excludeId].filter(Boolean));
     const list = Array.isArray(annotations) ? annotations : [];
     let best = null;
     list.forEach((target, targetIndex) => {
       if (!target || excluded.has(target.id) || !isVisibleAnchorTarget(target)) return;
       anchorPoints(target).forEach((anchor, anchorIndex) => {
-        const distance = Math.hypot(Number(point.x) - anchor.x, Number(point.y) - anchor.y);
-        if (distance > maxDistance) return;
+        const documentDx=Number(point.x)-anchor.x,documentDy=Number(point.y)-anchor.y;
+        const distance = Math.hypot(documentDx*screenScale.x,documentDy*screenScale.y);
+        if (distance - maxDistance > 1e-9) return;
         const candidate = { targetId: target.id, anchor: anchor.id, x: anchor.x, y: anchor.y, distance, targetIndex, anchorIndex, ...(anchor.targetType?{targetType:anchor.targetType}:{}), ...(anchor.normal?{normal:anchor.normal}:{}) };
         if (!best || distance < best.distance - 1e-9 || (Math.abs(distance - best.distance) <= 1e-9 && (targetIndex > best.targetIndex || (targetIndex === best.targetIndex && anchorIndex < best.anchorIndex)))) best = candidate;
       });
     });
     return best ? { targetId: best.targetId, anchor: best.anchor, x: best.x, y: best.y, distance: best.distance, ...(best.targetType?{targetType:best.targetType}:{}), ...(best.normal?{normal:best.normal}:{}) } : null;
   }
+
+  function snapProbe(annotations, point, options = {}) {
+    const excludeId=options.excludeId||null;
+    const distance=Number.isFinite(Number(options.distance))?Math.max(0,Number(options.distance)):SNAP_DISTANCE;
+    const feedbackDistance=Number.isFinite(Number(options.feedbackDistance))?Math.max(distance,Number(options.feedbackDistance)):ANCHOR_FEEDBACK_DISTANCE;
+    const shared={excludeId,screenScale:options.screenScale};
+    const candidate=snapCandidate(annotations,point,{...shared,distance});
+    const nearby=candidate||snapCandidate(annotations,point,{...shared,distance:feedbackDistance});
+    return {candidate,nearby};
+  }
+
+  function stepSnapProbe(annotations, point, options = {}) { return snapProbe(annotations,point,options); }
 
   function endpointSnapshot(item, endpoint) {
     if (!isConnector(item) || !validEndpoint(endpoint)) return null;
@@ -139,6 +167,26 @@
     const connection = normalizeConnection(candidate);
     if (!connection || !Number.isFinite(Number(candidate.x)) || !Number.isFinite(Number(candidate.y))) return clone(item);
     return mutateEndpoint(item, endpoint, { connection, point: { x: candidate.x, y: candidate.y } });
+  }
+
+  function stepConnection(item) {
+    return isStep(item) ? normalizeConnection(item.anchorConnection) : null;
+  }
+
+  function applyStepCandidate(item, point, candidate = null) {
+    const next = clone(item);
+    if (!isStep(next) || !point || !Number.isFinite(Number(point.x)) || !Number.isFinite(Number(point.y))) return next;
+    const connection = normalizeConnection(candidate);
+    next.anchorConnection = connection;
+    next.x = connection && Number.isFinite(Number(candidate?.x)) ? Number(candidate.x) : Number(point.x);
+    next.y = connection && Number.isFinite(Number(candidate?.y)) ? Number(candidate.y) : Number(point.y);
+    return next;
+  }
+
+  function detachStepFromAnnotation(item) {
+    const next = clone(item);
+    if (isStep(next)) next.anchorConnection = null;
+    return next;
   }
 
   function normalizeConnection(value) {
@@ -191,13 +239,28 @@
   function normalizeAnnotations(annotations, options = {}) {
     const list = (Array.isArray(annotations) ? annotations : []).map(clone);
     const byId = new Map(list.filter(item => typeof item?.id === 'string').map(item => [item.id, item]));
-    const report = { legacyConnectors: [], detached: [], resolved: [], realigned: [], curveMigrated: [] };
+    const report = { legacyConnectors: [], detached: [], resolved: [], realigned: [], curveMigrated: [], stepDetached: [], stepResolved: [], stepRealigned: [] };
 
     for (const item of list) {
       if (!isConnector(item)) {
         delete item.connections;
         delete item.connectionStyle;
         delete item.curve;
+        if (isStep(item)) {
+          const connection=stepConnection(item);
+          if (!connection) item.anchorConnection=null;
+          else {
+            const target=byId.get(connection.targetId);
+            const point=target&&target.id!==item.id?anchorPoint(target,connection.anchor):null;
+            if(!point){report.stepDetached.push({stepId:item.id||null,targetId:connection.targetId,anchor:connection.anchor,reason:target?'unsupported-target':'missing-target'});item.anchorConnection=null;}
+            else {
+              item.anchorConnection=connectionForTarget(target,connection.anchor);
+              if(Number(item.x)!==point.x||Number(item.y)!==point.y)report.stepRealigned.push({stepId:item.id||null,targetId:connection.targetId,anchor:connection.anchor,from:{x:item.x,y:item.y},to:{x:point.x,y:point.y}});
+              item.x=point.x;item.y=point.y;
+              report.stepResolved.push({stepId:item.id||null,targetId:connection.targetId,anchor:connection.anchor});
+            }
+          }
+        } else delete item.anchorConnection;
         continue;
       }
       if (!item.connections || typeof item.connections !== 'object') report.legacyConnectors.push(item.id || null);
@@ -224,7 +287,7 @@
       Object.assign(item, normalizedGeometry);
     }
 
-    report.changed = report.legacyConnectors.length > 0 || report.detached.length > 0 || report.realigned.length > 0 || report.curveMigrated.length > 0;
+    report.changed = report.legacyConnectors.length > 0 || report.detached.length > 0 || report.realigned.length > 0 || report.curveMigrated.length > 0 || report.stepDetached.length > 0 || report.stepRealigned.length > 0;
     if (options.strict) assertConnections(list);
     return { annotations: list, report };
   }
@@ -269,12 +332,16 @@
     const normalized = normalizeAnnotations(annotations);
     const detached = [];
     for (const item of normalized.annotations) {
-      if (!isConnector(item)) continue;
-      for (const endpoint of ENDPOINT_IDS) {
-        if (item.connections[endpoint]?.targetId === targetId) {
-          detached.push({ connectorId: item.id, endpoint, connection: clone(item.connections[endpoint]) });
-          item.connections[endpoint] = null;
+      if (isConnector(item)) {
+        for (const endpoint of ENDPOINT_IDS) {
+          if (item.connections[endpoint]?.targetId === targetId) {
+            detached.push({ connectorId: item.id, endpoint, connection: clone(item.connections[endpoint]) });
+            item.connections[endpoint] = null;
+          }
         }
+      } else if(isStep(item)&&item.anchorConnection?.targetId===targetId){
+        detached.push({stepId:item.id,connection:clone(item.anchorConnection)});
+        item.anchorConnection=null;
       }
     }
     return { annotations: normalized.annotations, detached, changed: detached.length > 0 };
@@ -310,7 +377,7 @@
     const duplicates = source.map(item => {
       const duplicate = translateAnnotation(item, dx, dy);
       duplicate.id = idMap.get(item.id);
-      if (!isConnector(duplicate)) { delete duplicate.connections; return duplicate; }
+       if (!isConnector(duplicate)) { delete duplicate.connections;if(isStep(duplicate))duplicate.anchorConnection=null;return duplicate; }
       duplicate.connections = normalizedConnections(duplicate);
       for (const endpoint of ENDPOINT_IDS) {
         const connection = duplicate.connections[endpoint];
@@ -329,6 +396,11 @@
     for (const item of list) {
       if (!isConnector(item)) {
         if (Object.prototype.hasOwnProperty.call(item || {}, 'connections')) throw new Error('Alleen pijlen en lijnen mogen verbindingen bevatten.');
+        if(isStep(item)){
+          const connection=stepConnection(item);
+          if(item.anchorConnection!==null&&!connection)throw new Error('Ongeldige stapverbinding.');
+          if(connection){const target=byId.get(connection.targetId),point=target&&target.id!==item.id?anchorPoint(target,connection.anchor):null;if(!point)throw new Error(`Stapdoel ontbreekt of ondersteunt anker ${connection.anchor} niet.`);if(Math.abs(Number(item.x)-point.x)>1e-9||Math.abs(Number(item.y)-point.y)>1e-9)throw new Error('Het middelpunt van de stap wijkt af van het anker.');}
+        }else if(Object.prototype.hasOwnProperty.call(item||{},'anchorConnection'))throw new Error('Alleen stappen mogen een stapverbinding bevatten.');
         Geometry.assertConnector(item);
         continue;
       }
@@ -357,9 +429,15 @@
     ANCHOR_TARGET_TYPES: Object.freeze([...ANCHOR_TARGET_TYPES]),
     ANCHOR_TARGET_GEOMETRY,
     SNAP_DISTANCE,
+    ANCHOR_FEEDBACK_DISTANCE,
+    STEP_SNAP_DISTANCE,
+    STEP_ANCHOR_FEEDBACK_DISTANCE,
+    snapProbe,
+    stepSnapProbe,
     ENDPOINT_KEYS,
     OPPOSITE_ENDPOINT,
     isConnector,
+    isStep,
     supportsAnchors,
     targetType,
     validEndpoint,
@@ -373,6 +451,9 @@
     assertEndpointPreserved,
     mutateEndpoint,
     applyEndpointCandidate,
+    stepConnection,
+    applyStepCandidate,
+    detachStepFromAnnotation,
     normalizedConnections,
     connectionAt,
     normalizeAnnotations,

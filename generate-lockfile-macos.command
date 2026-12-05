@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Grabbr 0.8.0 final development-source: generate, safely remediate and validate the npm lockfile.
+# Grabbr 0.8.3 development-source: generate, safely remediate and validate the npm lockfile.
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 VALIDATION_STATE="${TMPDIR:-/tmp}/grabbr-validation-state-$$-${RANDOM}.json"
 cd "$SCRIPT_DIR" || {
@@ -43,11 +43,11 @@ run_step() {
   fi
 }
 
-echo "Grabbr 0.8.0 final — volledige lokale lockfile- en securityvalidatie"
+echo "Grabbr 0.8.3 — volledige lokale lockfile- en securityvalidatie"
 echo "Bronmap: $SCRIPT_DIR"
 
 if ! command -v node >/dev/null 2>&1; then
-  echo "FAILED: Node.js is niet gevonden. Installeer Node.js 22 of nieuwer."
+  echo "FAILED: Node.js is niet gevonden. Installeer Node.js 24 met npm 11."
   finish 1
 fi
 if ! command -v npm >/dev/null 2>&1; then
@@ -57,6 +57,12 @@ fi
 
 run_step "Node.js-versie" node --version
 run_step "npm-versie" npm --version
+NODE_MAJOR="$(node -p "process.versions.node.split('.')[0]")"
+NPM_MAJOR="$(npm --version | cut -d. -f1)"
+if [ "$NODE_MAJOR" != "24" ] || [ "$NPM_MAJOR" != "11" ]; then
+  echo "FAILED: deze source vereist Node.js 24 en npm 11; gevonden Node $NODE_MAJOR en npm $NPM_MAJOR."
+  finish 1
+fi
 run_step "Beginsituatie van gegenereerde validatiemappen vastleggen" node scripts/cleanup-validation-output.js snapshot "$VALIDATION_STATE" "$SCRIPT_DIR"
 run_step "Volledige package-lock.json genereren" npm install --package-lock-only --ignore-scripts --no-audit --no-fund
 run_step "Veilige niet-breaking auditfix in package-lock.json proberen" npm run audit:fix:safe
@@ -77,6 +83,8 @@ fi
 run_step "Schone installatie uit package-lock.json" npm ci --ignore-scripts --no-audit --no-fund
 run_step "Volledige testsuite" npm test
 run_step "Statische JavaScript-controles" npm run check
-run_step "Production- en development-audit plus CycloneDX-SBOM" npm run security:release
+echo
+echo "Securityreview: alleen exact tar@7.5.24 in de vastgelegde dev/buildketen kan tijdelijk worden geaccepteerd; iedere versie-, advisory-, scope-, node-, keten- of datumafwijking blokkeert."
+run_step "Production- en development-audit, begrensde review plus CycloneDX-SBOM" npm run security:release
 run_step "Tijdelijke validatie-output opruimen" node scripts/cleanup-validation-output.js cleanup "$VALIDATION_STATE" "$SCRIPT_DIR"
 finish 0

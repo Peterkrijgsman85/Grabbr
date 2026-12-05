@@ -148,6 +148,7 @@ test('renderer/DOM biedt rustige stijlkeuze, automatische reset en export zonder
   const html=fs.readFileSync(path.join(root,'src/index.html'),'utf8');
   const renderer=fs.readFileSync(path.join(root,'src/renderer.js'),'utf8');
   const engine=fs.readFileSync(path.join(root,'src/canvas-engine.js'),'utf8');
+  const canvasRenderer=fs.readFileSync(path.join(root,'src/canvas-renderer.js'),'utf8');
   assert.match(html,/id="connectionStyle"[\s\S]*Recht[\s\S]*Gebogen[\s\S]*Automatisch/);
   assert.match(html,/id="resetAutomaticCurve"/);
   assert.match(html,/id="defaultConnectionStyle"/);
@@ -155,7 +156,7 @@ test('renderer/DOM biedt rustige stijlkeuze, automatische reset en export zonder
   assert.ok(html.indexOf('connector-geometry.js')<html.indexOf('connection-model.js'));
   assert.match(renderer,/resetSelectedAutomaticCurve/);
   assert.match(renderer,/connectionStyle:\$\('#defaultConnectionStyle'\)\.value/);
-  assert.match(engine,/if \(!forExport\)/);
+  assert.match(canvasRenderer,/if \(!forExport\)/);
   assert.match(engine,/render\(true\)/);
   assert.match(engine,/visualScale\(\)/);
   assert.match(engine,/grabPoints/);

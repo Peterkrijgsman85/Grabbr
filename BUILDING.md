@@ -1,13 +1,13 @@
 # Distributiebuilds maken
 
-## Bronvalidatie voor 0.8.0 final
+## Bronvalidatie voor 0.8.3
 
 De eenvoudigste route is dubbelklikken op de helper voor het lokale platform:
 
 - macOS: `generate-lockfile-macos.command`
 - Windows: `generate-lockfile-windows.bat`
 
-Beide helpers werken vanuit hun eigen scriptlocatie, controleren Node.js en npm, genereren de volledige lockfile, proberen eerst een niet-geforceerde package-lock-only auditfix, verwijderen de lokale `node_modules`, voeren een schone `npm ci` uit en draaien daarna tests, statische controles, gescheiden production/development-audits en CycloneDX-SBOM. Pas nadat **alle** gates slagen, verwijderen ze automatisch `node_modules/` plus uitsluitend tijdens die run nieuw ontstane outputmappen zoals `smoke-results/`, `release-test/`, `release-development/`, `local-macos-build/`, `release/` en `dist/`. Een gelijknamige optionele buildmap die al vóór de run bestond, blijft behouden.
+Beide helpers werken vanuit hun eigen scriptlocatie, controleren Node.js en npm, genereren de volledige lockfile, proberen eerst een niet-geforceerde package-lock-only auditfix, verwijderen de lokale `node_modules`, voeren een schone `npm ci` uit en draaien daarna tests, statische controles, gescheiden production/development-audits, de exact begrensde tijdelijke tar-review en CycloneDX-SBOM. Zie `SECURITY-REVIEW-0.8.3.md`; de review blokkeert bij iedere versie-, advisory-, scope-, node-, keten- of datumafwijking. Pas nadat **alle** gates slagen, verwijderen ze automatisch `node_modules/` plus uitsluitend tijdens die run nieuw ontstane outputmappen zoals `smoke-results/`, `release-test/`, `release-development/`, `local-macos-build/`, `release/` en `dist/`. Een gelijknamige optionele buildmap die al vóór de run bestond, blijft behouden.
 
 De helper toont exact welke mappen zijn verwijderd en eindigt met **De bronmap is klaar voor GitHub-upload**. Bij een fout wordt deze succescleanup niet aangeroepen. Bij succes wordt `release-evidence/` eveneens behouden voor review en door `.gitignore` buiten GitHub gehouden. `package-lock.json`, source, tests, scripts, documentatie en configuratie worden nooit door de cleanup verwijderd.
 

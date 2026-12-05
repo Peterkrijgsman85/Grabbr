@@ -4,7 +4,9 @@
   const $ = selector => document.querySelector(selector);
   const $$ = selector => [...document.querySelectorAll(selector)];
   const canvas = $('#editorCanvas');
-  const windowMode = new URLSearchParams(window.location.search).get('mode') || 'home';
+  const windowParameters = new URLSearchParams(window.location.search);
+  const windowMode = windowParameters.get('mode') || 'home';
+  const initialSettingsSection = windowParameters.get('section') || 'general';
   let history = new GrabbrModel.History(50);
   let zoom = 1;
   let sourceKind = 'window';
@@ -49,34 +51,42 @@
     onCropChange: valid => { $('#cropActions').classList.remove('hidden'); $('#applyCrop').disabled = !valid; },
     onBaseChanged: () => { applyZoom(); updateDocumentInfo(); showToast('Screenshot bijgesneden'); }
   });
+  const persistence = new GrabbrPersistence.PersistenceCoordinator({
+    hasDocument:()=>Boolean(engine.image),
+    write:(trigger,preferredBasePath)=>writeEditableProject(trigger,preferredBasePath),
+    scheduleTask:task=>projectAutosave.schedule(task),
+    commitTask:task=>projectAutosave.commit(task),
+    flushTask:()=>projectAutosave.flush()
+  });
   const textDialog=new GrabbrTextDialog.TextDialogController({modal:$('#textModal'),input:$('#textInput'),submitButton:$('#addText'),errorOutput:$('#textError'),editor:canvas});
-
   async function init() {
     appInfo = await window.grabbr.getAppInfo();
     document.documentElement.classList.add(`platform-${appInfo.platform}`);
     document.body.classList.add(`platform-${appInfo.platform}`);
     document.body.dataset.windowMode = windowMode;
     engine.configureDefaults(appInfo.editor||{});
-    GrabbrDropdown.enhanceAll(document);
+    GrabbrUIComponents.enhanceAll(document);
     bindUI();
     initializeStandardColorSwatches();
     lastCaptureMode=normalizeCaptureMode(appInfo.general?.lastCaptureMode);
     renderCaptureSplitButton();
     renderCaptureMenuHotkeys();
+    renderEmptyStateHotkeys();
     updateCopyButtonLabel();
     setNumericDisplay('stroke',appInfo.editor?.strokeWidth||7);setNumericDisplay('font',appInfo.editor?.fontSize||28);setNumericDisplay('step',appInfo.editor?.stepSize||44);setNumericDisplay('blur',appInfo.editor?.blurRadius||14);setNumericDisplay('pixel',appInfo.editor?.pixelBlockSize||12);
     renderPersonalColorPresets();
     syncInspectorControls();
     $('#arrowStyle').value=appInfo.editor?.arrowStyle==='classic'?'classic':'modern';
     $('#connectionStyle').value=GrabbrConnectorGeometry.normalizeConnectionStyle(appInfo.editor?.connectionStyle,'auto');
-    GrabbrDropdown.syncAll();
+    GrabbrUIComponents.syncAll(document);
     updateHistoryUI();
     window.grabbr.onOpenCapture(mode => openCapture(mode));
     window.grabbr.onCaptureError(message => showToast(message, true));
-    window.grabbr.onSettingsUpdated(settings => { appInfo = { ...appInfo, ...settings }; engine.configureDefaults(appInfo.editor||{});syncObscureIntensityUI();renderPersonalColorPresets();syncInspectorControls();lastCaptureMode=normalizeCaptureMode(appInfo.general?.lastCaptureMode);renderCaptureSplitButton();renderCaptureMenuHotkeys();updateCopyButtonLabel();applyCarouselPreference(appInfo.general?.recentScreenshotsExpanded===true);renderUpdateStatus(); });
-    window.grabbr.onOpenSettings(()=>openSettings());
+    window.grabbr.onSettingsUpdated(settings => { appInfo = { ...appInfo, ...settings }; engine.configureDefaults(appInfo.editor||{});syncObscureIntensityUI();renderPersonalColorPresets();syncInspectorControls();lastCaptureMode=normalizeCaptureMode(appInfo.general?.lastCaptureMode);renderCaptureSplitButton();renderCaptureMenuHotkeys();renderEmptyStateHotkeys();updateCopyButtonLabel();applyCarouselPreference(appInfo.general?.recentScreenshotsExpanded===true);renderUpdateStatus(); });
+    window.grabbr.onOpenSettings(payload=>openSettings(payload?.section));
+    window.grabbr.onOpenHelp?.(()=>openHelp());
     window.grabbr.onReplaceAnnotation(payload=>queueSceneReplacement(payload));
-    window.grabbr.onFlushAnnotation(async token=>{try{await projectAutosave.flush();window.grabbr.completeAnnotationFlush(token,{ok:true});}catch(error){showToast(`Projectautosave mislukt: ${error.message}`,true);window.grabbr.completeAnnotationFlush(token,{ok:false,reason:error.message});}});
+    window.grabbr.onFlushAnnotation(async token=>{try{await persistence.flush();window.grabbr.completeAnnotationFlush(token,{ok:true});}catch(error){showToast(`Projectautosave mislukt: ${error.message}`,true);window.grabbr.completeAnnotationFlush(token,{ok:false,reason:error.message});}});
     const readyPayload=typeof window.grabbr.rendererReady==='function'?await window.grabbr.rendererReady():null;
     applyCarouselPreference(appInfo.general?.recentScreenshotsExpanded===true);
     await loadHistory();
@@ -85,7 +95,8 @@
       if (!payload) throw new Error('De screenshot voor dit annotatievenster ontbreekt.');
       await queueSceneReplacement(payload);
     }
-    if(windowMode==='settings') openSettings();
+    if(windowMode==='settings') openSettings(initialSettingsSection);
+    if(windowMode==='help') openHelp();
     $('#statusText').textContent = `Klaar · gebied ${formatShortcut(appInfo.shortcuts.region)}`;
   }
 
@@ -97,10 +108,8 @@
     $('#captureMenu').addEventListener('keydown',handleCaptureMenuKeydown);
     $$('#captureMenu [role="menuitem"]').forEach(item=>item.addEventListener('click',()=>chooseCaptureMode(item.dataset.captureMode)));
     document.addEventListener('pointerdown',event=>{if(!$('#captureSplit').contains(event.target))closeCaptureMenu();});
-    $('#emptyWindow').addEventListener('click', () => openCapture('window'));
-    $('#emptyRegion').addEventListener('click', () => openCapture('region'));
-    $('#openProject').addEventListener('click', async()=>{const result=await window.grabbr.openProjectDialog();if(result&&!result.ok&&!result.canceled)showToast(result.reason||'Project kon niet worden geopend.',true);});
     $('#settingsBtn').addEventListener('click', openSettings);
+    $('#helpBtn').addEventListener('click', openHelp);
     $('#closeSettings').addEventListener('click', closeSettings);
     $('#cancelSettings').addEventListener('click', closeSettings);
     $('#settingsModal').addEventListener('click', e => { if (e.target === $('#settingsModal')) closeSettings(); });
@@ -186,7 +195,8 @@
 
   function normalizeCaptureMode(mode){return Object.prototype.hasOwnProperty.call(CAPTURE_MODES,mode)?mode:'region';}
   function renderCaptureSplitButton(){const mode=normalizeCaptureMode(lastCaptureMode),definition=CAPTURE_MODES[mode];$('#capturePrimaryIcon').src=definition.icon;$('#capturePrimaryLabel').textContent=definition.label;$('#capturePrimary').setAttribute('aria-label',definition.label);$('#capturePrimary').dataset.captureMode=mode;}
-  function renderCaptureMenuHotkeys(){for(const output of $$('#captureMenu [data-hotkey]'))output.textContent=formatShortcut(appInfo.shortcuts?.[output.dataset.hotkey]);}
+  function renderCaptureMenuHotkeys(){for(const output of $$('#captureMenu [data-hotkey]'))renderShortcutKeys(output,appInfo.shortcuts?.[output.dataset.hotkey]);}
+  function renderEmptyStateHotkeys(){for(const key of ['window','region','screen','ocr'])renderShortcutKeys($(`#emptyHotkey${key[0].toUpperCase()}${key.slice(1)}`),appInfo.shortcuts?.[key]);}
   async function rememberCaptureMode(mode){mode=normalizeCaptureMode(mode);lastCaptureMode=mode;renderCaptureSplitButton();const result=await window.grabbr.updateLastCaptureMode(mode);if(!result?.ok)showToast(result?.reason||'Laatste captureactie kon niet worden opgeslagen.',true);return result;}
   async function chooseCaptureMode(mode){closeCaptureMenu();await openCapture(mode);}
   function captureMenuItems(){return $$('#captureMenu [role="menuitem"]');}
@@ -218,7 +228,7 @@
     $('#statusText').textContent = toolHelp(tool);
     syncInspectorControls();
   }
-  function updateCopyButtonLabel(){const action=appInfo.annotation?.afterCopy||appInfo.general?.afterCopy||'copy';$('#copyBtn').textContent=action==='close'?'Kopiëren en sluiten':action==='minimize'?'Kopiëren en minimaliseren':'Kopiëren';}
+  function updateCopyButtonLabel(){const action=appInfo.annotation?.afterCopy||appInfo.general?.afterCopy||'copy',label=action==='close'?'Kopiëren en sluiten':action==='minimize'?'Kopiëren en minimaliseren':'Kopiëren',button=$('#copyBtn');button.innerHTML=GrabbrUIComponents.icon(action)||GrabbrUIComponents.icon('copy');button.title=`${label} (${appInfo.platform==='darwin'?'⌘':'Ctrl'}+C)`;button.setAttribute('aria-label',label);button.dataset.action=action;}
 
   function setNumericDisplay(prefix,value){
     const sliderIds={stroke:'strokeWidth',font:'fontSize',step:'stepSize',blur:'blurRadius',pixel:'pixelBlockSize'};
@@ -227,6 +237,7 @@
     const numeric=Math.round(Number(value));
     slider.value=GrabbrNumericValues.sliderPosition(numeric,Number(slider.min),Number(slider.max));
     output.textContent=`${numeric} px`; output.dataset.value=String(numeric);
+    GrabbrUIComponents.syncSlider(slider);
   }
   function bindManualNumeric(prefix,min,max,apply){
     const button=$(`#${prefix}Output`),input=$(`#${prefix}Manual`);
@@ -497,7 +508,7 @@
 
   function setPropertyControl(rowId,enabled){
     const row=$(`#${rowId}`);row.classList.toggle('hidden',!enabled);row.setAttribute('aria-hidden',String(!enabled));
-    for(const control of row.querySelectorAll('input,button,select,textarea'))control.disabled=!enabled;
+    GrabbrUIComponents.setPropertyVisible(row,enabled);
   }
 
   function syncInspectorControls(){
@@ -514,7 +525,7 @@
     if(profile.arrowStyle)$('#arrowStyle').value=GrabbrArrowStyle.normalizeArrowStyle(item?.arrowStyle||style.arrowStyle,item?.arrowHead);
     if(profile.connectionStyle){const connectionStyle=GrabbrConnectorGeometry.normalizeConnectionStyle(item?.connectionStyle||style.connectionStyle,'auto');$('#connectionStyle').value=connectionStyle;$('#resetAutomaticCurve').disabled=!item||connectionStyle==='auto';}
     if(profile.annotationShadow)$('#annotationShadow').checked=item?item.annotationShadow===true:style.annotationShadow===true;
-    GrabbrDropdown.syncAll();
+    GrabbrUIComponents.syncAll(document);
   }
 
   function setZoom(value) {
@@ -549,8 +560,8 @@
     }
     const button = $('#copyBtn');
     button.disabled = true;
-    const originalLabel = button.textContent;
-    button.textContent = 'Kopiëren…';
+    const originalTitle = button.title;
+    button.title = 'Kopiëren…';button.setAttribute('aria-busy','true');
     try {
       const pngBytes = await engine.exportPngBytes();
       const result = await window.grabbr.writePngToClipboard(pngBytes);
@@ -570,7 +581,7 @@
       return false;
     } finally {
       if (document.body.isConnected) {
-        button.textContent = originalLabel;
+        button.title = originalTitle;button.removeAttribute('aria-busy');
         button.disabled = !engine.image;
       }
     }
@@ -609,8 +620,8 @@
     else if(result?.reason&&!['no-annotations','irrelevant-trigger'].includes(result.reason))throw new Error(result.reason);
     return result;
   }
-  function scheduleProjectAutosave(){if(!engine.image)return false;return projectAutosave.schedule(()=>writeEditableProject('autosave'));}
-  function persistEditableProject(trigger,preferredBasePath=null){return projectAutosave.commit(()=>writeEditableProject(trigger,preferredBasePath));}
+  function scheduleProjectAutosave(){return persistence.schedule('autosave');}
+  function persistEditableProject(trigger,preferredBasePath=null){return persistence.commit(trigger,preferredBasePath);}
 
   async function loadHistory(){
     const items=await window.grabbr.listHistory();$('#historyCount').textContent=String(items.length);const carousel=$('#historyCarousel');carousel.innerHTML='';
@@ -618,14 +629,14 @@
     for(const item of items){const button=document.createElement('button');button.type='button';button.className=`history-card${item.available&&(item.available.source||item.available.project)?'':' missing'}`;const image=document.createElement('img');if(item.previewDataUrl)image.src=item.previewDataUrl;image.alt='';const title=document.createElement('strong');title.textContent=item.name;const meta=document.createElement('small');meta.textContent=`${formatHistoryDate(item.capturedAt)} · ${item.captureType}`;button.append(image,title,meta);button.addEventListener('click',()=>openHistoryItem(item));button.addEventListener('contextmenu',event=>{event.preventDefault();showHistoryMenu(event,item);});carousel.append(button);}
   }
   async function openHistoryItem(item){
-    try{await projectAutosave.flush();}catch(error){showToast(`Actuele projectstatus kon niet worden opgeslagen: ${error.message}`,true);return{ok:false,reason:error.message};}
+    try{await persistence.flush();}catch(error){showToast(`Actuele projectstatus kon niet worden opgeslagen: ${error.message}`,true);return{ok:false,reason:error.message};}
     if(currentHistoryId&&item.id===currentHistoryId){showToast('Dit screenshot is al geopend; de actuele bewerkbare status blijft behouden.');return{ok:true,noOp:true};}
     const result=await window.grabbr.openHistory(item.id);if(!result?.ok)showToast(result?.reason||'Screenshot kon niet worden geopend.',true);return result;
   }
   function applyCarouselPreference(expanded){const section=$('#recentScreenshots');section.classList.toggle('collapsed',!expanded);$('#toggleHistory').setAttribute('aria-expanded',String(expanded));$('#toggleHistory').firstChild.textContent=expanded?'▾ Recente screenshots ':'▴ Recente screenshots ';}
   async function toggleHistory(){const expanded=$('#recentScreenshots').classList.contains('collapsed');applyCarouselPreference(expanded);const result=await window.grabbr.updateRecentScreenshotsExpanded(expanded);if(!result?.ok)showToast('Carouselvoorkeur kon niet worden opgeslagen.',true);setTimeout(()=>fitCanvas(false),180);}
   function formatHistoryDate(value){const date=new Date(value);return Number.isNaN(date.getTime())?'Onbekend':new Intl.DateTimeFormat('nl-NL',{dateStyle:'short',timeStyle:'short'}).format(date);}
-  function showHistoryMenu(event,item){document.querySelector('.history-menu')?.remove();const menu=document.createElement('div');menu.className='history-menu';menu.style.left=`${Math.min(innerWidth-195,event.clientX)}px`;menu.style.top=`${Math.min(innerHeight-180,event.clientY)}px`;const actions=[['Openen',()=>openHistoryItem(item)],['Tonen in Finder/Verkenner',()=>window.grabbr.showHistory(item.id)],['Kopiëren',()=>window.grabbr.copyHistory(item.id)],['Verwijderen uit geschiedenis',async()=>{await window.grabbr.deleteHistory(item.id);await loadHistory();}]];for(const[label,action]of actions){const button=document.createElement('button');button.type='button';button.textContent=label;button.addEventListener('click',async()=>{menu.remove();const result=await action();if(result?.ok===false)showToast(result.reason||'Actie kon niet worden uitgevoerd.',true);});menu.append(button);}document.body.append(menu);setTimeout(()=>document.addEventListener('pointerdown',()=>menu.remove(),{once:true}),0);}
+  function showHistoryMenu(event,item){return GrabbrHistoryMenu.openHistoryContextMenu({document,event,item,platform:appInfo.platform,viewport:{width:innerWidth,height:innerHeight},actions:{open:openHistoryItem,reveal:id=>window.grabbr.showHistory(id),copy:id=>window.grabbr.copyHistory(id),remove:async id=>{const result=await window.grabbr.deleteHistory(id);await loadHistory();return result;}},onResult:result=>{if(result?.ok===false)showToast(result.reason||'Actie kon niet worden uitgevoerd.',true);}});}
 
   function openTextDialog(callback, initialText='') {
     textDialog.open(callback,initialText);
@@ -634,7 +645,7 @@
   function commitText(event) { return textDialog.submit(event); }
   function closeTextDialog() { textDialog.close(); }
 
-  function openSettings() {
+  function openSettings(section='general') {
     editingShortcuts = { ...appInfo.shortcuts };
     editingStorage = { ...(appInfo.storage || { autoSave: true, directory: '' }) };
     editingStartup = { ...(appInfo.startup || { openAtLogin: false, supported: true }) };
@@ -647,12 +658,15 @@
     populateGrabbrSettings();
     $('#settingsError').classList.add('hidden');
     $('#settingsModal').classList.remove('hidden');
+    showSettingsPanel(section);
   }
 
   function closeSettings() {
     $$('.hotkey-input').forEach(input => input.classList.remove('recording'));
+    if(windowMode==='settings') { window.grabbr.hideWindow(); return; }
     $('#settingsModal').classList.add('hidden');
   }
+  function openHelp(){openSettings('help');return true;}
 
   function populateShortcutInputs() {
     $('#hotkeyWindow').value = formatShortcut(editingShortcuts.window);
@@ -694,10 +708,10 @@
     const version=appInfo.version||'';$('#currentVersion').textContent=version;$('#aboutVersion').textContent=version;
     $('#aboutPlatform').textContent=formatPlatform(appInfo.platform);$('#aboutArchitecture').textContent=formatArchitecture(appInfo.architecture);
     $('#viewGitHub').classList.toggle('hidden',!appInfo.githubRepository);renderUpdateStatus();
-    updateOutputControls();updateFilenamePreview();showSettingsPanel('general');
-    GrabbrDropdown.syncAll();
+    updateOutputControls();updateFilenamePreview();
+    GrabbrUIComponents.syncAll(document);
   }
-  function showSettingsPanel(name){$$('.settings-nav button').forEach(b=>b.classList.toggle('active',b.dataset.settingsTarget===name));$$('.settings-panel').forEach(p=>p.classList.toggle('active',p.dataset.settingsPanel===name));}
+  function showSettingsPanel(name){const available=new Set($$('.settings-panel').map(panel=>panel.dataset.settingsPanel));const selected=available.has(name)?name:'general';$$('.settings-nav button').forEach(button=>{const active=button.dataset.settingsTarget===selected;button.classList.toggle('active',active);button.setAttribute('aria-current',active?'page':'false');});$$('.settings-panel').forEach(panel=>panel.classList.toggle('active',panel.dataset.settingsPanel===selected));const content=$('.settings-content');if(content)content.scrollTop=0;return selected;}
   function updateOutputControls(){$('#jpegQualityRow').classList.toggle('hidden',$('#outputFormat').value!=='jpeg');updateFilenamePreview();}
   function updateFilenamePreview(){const format=$('#outputFormat').value;$('#filenamePreview').textContent=GrabbrFilenamePattern.filenameFromPattern($('#filenamePattern').value,{date:new Date(2026,10,27,9,30,15),type:'Venster',counter:1,format});}
   function renderUpdateStatus(){const status=appInfo.updateStatus||{state:'idle',message:'Nog niet gecontroleerd.'},downloads=status.downloads,download=status.downloadStatus||{};$('#updateStatus').textContent=status.downloadError?`${status.message} Direct downloaden niet beschikbaar: ${status.downloadError}`:status.message||'';$('#updateStatus').className=`update-status ${status.state||'idle'}`;$('#viewRelease').classList.toggle('hidden',status.state!=='available'||!status.url);const supported=status.state==='available'&&downloads?.primary;$('#downloadUpdate').classList.toggle('hidden',!supported);$('#downloadUpdate').textContent=appInfo.platform==='darwin'?'Download voor macOS':appInfo.platform==='win32'?'Download voor Windows':'Download voor dit platform';$('#downloadPortable').classList.toggle('hidden',!(status.state==='available'&&downloads?.portable));$('#macDownloadNote').classList.toggle('hidden',!(supported&&appInfo.platform==='darwin'));const completed=download.state==='completed',active=['preparing','starting','downloading','verifying'].includes(download.state),progress=$('#updateDownloadProgress');$('#showDownloadedUpdate').classList.toggle('hidden',!completed);$('#openDownloadedUpdate').classList.toggle('hidden',!completed);$('#updateDownloadStatus').classList.toggle('hidden',!download.state);$('#updateDownloadStatus').textContent=download.state==='downloading'?`Downloaden… ${download.percent===null?'':`${download.percent}%`}`:download.state==='verifying'?'Download cryptografisch verifiëren…':download.message||download.state||'';progress.classList.toggle('hidden',!active);if(active&&Number.isFinite(download.percent)&&download.state==='downloading')progress.value=download.percent;else progress.removeAttribute('value');}
@@ -794,6 +808,7 @@
   function handleKeys(event) {
     if (event.defaultPrevented) return;
     if (!$('#settingsModal').classList.contains('hidden')) {
+      if (event.key === 'F1') { event.preventDefault(); showSettingsPanel('help'); return; }
       if (event.key === 'Escape' && !event.target.classList.contains('hotkey-input')) closeSettings();
       return;
     }
@@ -805,6 +820,7 @@
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
     if (targetIsTextInput) return;
+    if (event.key === 'F1') { event.preventDefault(); openHelp(); return; }
     if (mod && key === 'z') { event.preventDefault(); event.shiftKey ? redo() : undo(); return; }
     if (mod && key === 'y') {
       const isSupportedRedo = appInfo.platform === 'darwin' ? event.metaKey : event.ctrlKey;
@@ -859,9 +875,11 @@
     console.debug(`[Grabbr editor] ${event}`,Object.fromEntries(Object.entries(safe).filter(([,value])=>value!==undefined)));
   }
 
-  function formatShortcut(value) { return (value || '').replace('CommandOrControl', navigator.platform.includes('Mac') ? '⌘' : 'Ctrl').replaceAll('+', ' + '); }
+  function shortcutTokens(value){const parts=String(value||'').split('+').filter(Boolean),modifiers=new Set(['CommandOrControl','Command','Control','Alt','Option','Shift','Super']);if(appInfo.platform==='darwin')return parts.map(part=>({label:({CommandOrControl:'⌘',Command:'⌘',Control:'⌃',Alt:'⌥',Option:'⌥',Shift:'⇧',Super:'⌘'}[part]||part),modifier:modifiers.has(part)}));return parts.map(part=>({label:({CommandOrControl:'Ctrl',Command:'Ctrl',Control:'Ctrl',Super:'Win',Option:'Alt'}[part]||part),modifier:modifiers.has(part)}));}
+  function formatShortcut(value){const tokens=shortcutTokens(value);return tokens.map(token=>token.label).join(appInfo.platform==='darwin'?'':' + ');}
+  function renderShortcutKeys(output,value){if(!output)return;const tokens=shortcutTokens(value);output.replaceChildren();tokens.forEach((token,index)=>{if(index>0&&appInfo.platform!=='darwin'){const separator=document.createElement('span');separator.className='shortcut-separator';separator.setAttribute('aria-hidden','true');separator.textContent='+';output.append(separator);}const key=document.createElement('span');key.className=`shortcut-key${token.modifier?' shortcut-modifier':''}`;key.textContent=token.label;output.append(key);});output.setAttribute('aria-label',formatShortcut(value));}
   function toolHelp(tool) {
-    return ({ select:'Klik op een annotatie om deze te verplaatsen', arrow:'Sleep om een pijl te tekenen', rect:'Sleep om een kader te tekenen', ellipse:'Sleep om een ellips te tekenen', line:'Sleep om een lijn te tekenen', pen:'Sleep om vrij te tekenen', text:'Klik op de screenshot om tekst toe te voegen', step:'Klik om een automatisch stapnummer te plaatsen', blur:'Sleep over informatie die je wilt vervagen', pixelate:'Sleep over informatie die je wilt pixeleren', redact:'Sleep om informatie permanent af te dekken', crop:'Sleep om een uitsnede te maken' })[tool] || 'Klaar';
+    return ({ select:'Klik op een annotatie om deze te verplaatsen', arrow:'Sleep om een pijl te tekenen', rect:'Sleep om een kader te tekenen', ellipse:'Sleep om een ellips te tekenen', line:'Sleep om een lijn te tekenen', pen:'Sleep om vrij te tekenen', text:'Klik op de screenshot om tekst toe te voegen', step:'Sleep of klik om een automatisch stapnummer te plaatsen', blur:'Sleep over informatie die je wilt vervagen', pixelate:'Sleep over informatie die je wilt pixeleren', redact:'Sleep om informatie permanent af te dekken', crop:'Sleep om een uitsnede te maken' })[tool] || 'Klaar';
   }
 
   init().catch(error => { console.error(error); showToast('Grabbr kon niet volledig starten.', true); });
