@@ -2,9 +2,40 @@
 
 Grabbr is een screenshottool voor **macOS en Windows** met vensterselectie, fullscreen gebiedsselectie, een instelbare vensterschaduw en een uitgebreide annotatie-editor. De app gebruikt geen account, backend of cloudopslag.
 
-## Grabbr 0.8.0 final development-source
+## Grabbr 0.8.3 development-source
 
-De final-source bevriest de bevestigde RC2-functionaliteit en scherpt uitsluitend dependency-audit, evidence, SBOM, validatiehelpers, release-readiness en GitHub Actions aan.
+0.8.3 is een gerichte technische onderhoudsrelease op de praktisch bevestigde 0.8.2-bron. Er is geen nieuwe gebruikersfunctionaliteit toegevoegd en Electron blijft **45.5.0**.
+
+- Alle BrowserWindows gebruiken expliciet context isolation, uitgeschakelde Node-integratie, sandboxing, web security en geblokkeerde webviews, navigatie en pop-ups.
+- De lokale pagina's gebruiken een default-deny CSP. Ongevraagde browser-, device- en mediarechten worden geweigerd; screen capture blijft via de bestaande main-processselectie beschikbaar.
+- Alle renderer→main-IPC loopt via één sendergate en kanaalspecifieke, begrensde payloadvalidatie.
+- Onbetrouwbare `.grabbr`-bestanden hebben vaste limieten voor bestandsgrootte, itemaantal, uitgepakte omvang, JSON-diepte en annotatieaantal. Lokale en centrale ZIP-metadata, CRC, paden, verwachte entries en PNG/JPEG-signatures worden vóór migratie gecontroleerd.
+- Pull requests krijgen drie afzonderlijk beschermbare checks: tests, statische checks en securitygate. `CONTRIBUTING.md` beschrijft de overstap van `develop` naar `feature/*`/`fix/*` zonder branches of GitHub-instellingen automatisch te wijzigen.
+- De taggestuurde Draft Release-flow blijft behouden, weigert bestaande tagreleases te overschrijven en publiceert naast SHA-256 ook een machineleesbaar artifactmanifest.
+- Lockfile-, audit- en SBOM-gates leggen toolchain en lockfilehash vast. Productie-high/critical en development-critical blokkeren altijd. De tijdelijke dev/build-review accepteert uitsluitend exact `tar@7.5.24`, de vastgelegde advisoryset en dependencyketen tot 2026-12-19; iedere afwijking blokkeert. Development-moderate blijft report-only volledig zichtbaar in evidence en SBOM.
+
+Zie `SECURITY-REVIEW-0.8.3.md` voor de begrensde tar-beoordeling en `GITHUB-UPLOAD-MANIFEST-0.8.3.md` voor exact toevoegen, vervangen en verwijderen ten opzichte van de bevestigde 0.8.2-source.
+
+## Grabbr 0.8.2 development-source
+
+0.8.2 bouwt gecontroleerd voort op de bevestigde 0.8.1 screen-space-snapping-bronbasis, zonder rewrite of nieuwe gebruikersfunctionaliteit.
+
+- `InteractionEngine` bewaakt drawing, move, resize, step placement en crop als exclusieve pointertransacties: er kan steeds maar één interactie actief zijn.
+- `DocumentModel`, `CanvasRenderer` en `PersistenceCoordinator` scheiden documentstate, canvascompositie en geserialiseerde projectwrites verder zonder schema- of gedragswijziging.
+- `GrabbrUIComponents` centraliseert de bestaande buttons, iconen, dropdowns, sliders, dialogen, toggles en propertypanelen bovenop dezelfde markup en styling.
+- Kopiëren, opslaan en Instellingen zijn compacte, toegankelijke icoonknoppen. De bestaande drie **Na kopiëren**-acties zijn inhoudelijk ongewijzigd en sturen het kopieericoon, de tooltip en het ARIA-label contextueel aan.
+- Het lege startscherm toont de vier actuele, platformconforme capture-sneltoetsen in één rustige groep zonder losse tegels en verwijst subtiel naar **Vastleggen ▾**. Projecten blijven expliciet te openen via **Bestand → Project openen…**.
+- Toolbar en geschiedeniscarousel zijn verfijnd zonder tools of thumbnails af te knippen; alleen de carousel blijft horizontaal scrollen.
+- **Toon in Finder** en **Tonen in Verkenner** gebruiken uitsluitend een history-ID naar het main process. Het beleid kiest eerst een bestaande export, daarna het bewerkbare project en ten slotte de door Grabbr beheerde bron.
+- Stappen, pijlpunten en lijneindpunten gebruiken één schermgebaseerde snapinteractie. Het gesleepte eindpunt of het werkelijke badge-middelpunt snapt binnen **30 zichtbare CSS-pixels** exact op alle acht kader- en ellipsankers; vanaf **60 zichtbare CSS-pixels** verschijnen de acht contextankers. De gedeelde afstandsprobe gebruikt de actuele document-naar-CSS-transformatie en past `devicePixelRatio` niet dubbel toe, zodat 30%, 50%, 100% en 200% editorzoom, Retina en Windows 125%/150% hetzelfde aanvoelen. Relaties volgen move/resize, ondersteunen detach/resnap en Option/Alt-bypass, en blijven behouden in Undo/Redo, autosave, history en `.grabbr`.
+- Een volledige lokale, taakgerichte Nederlandse Help is als sectie binnen **Instellingen** beschikbaar. **Help → Help bij Grabbr…**, F1, de zichtbare Help-knop en het traymenu openen rechtstreeks die sectie op macOS en Windows. Dertien scanbare onderwerpen behandelen capture, OCR, alle tools, snapping, curves, pijlen, geschiedenis/projecten, instellingen, updates, permissies en troubleshooting zonder website of internetafhankelijkheid.
+- Het bevestigde Instellingen-tandwiel uit de bovenbalk wordt ook gebruikt in het macOS-appmenu en Windows System Tray-menu. De native asset wordt op 16px geschaald; macOS gebruikt platformgeschikte template-rendering.
+- De rustige startschermindeling blijft gelijk. Hotkeys worden per toets/modifier als even hoge en verticaal gecentreerde caps weergegeven, met macOS-symbolen of Windows-benamingen.
+- Het zelfstandige Instellingen-venster opent standaard met een ruime 1040×820-contentmaat en een passende 840×680-minimumgrootte, begrensd door de actuele schermworkarea. Normale secties hebben geen overbodige scrollbar; op kleine schermen blijft alle inhoud via een responsive navigatie en interne scroll bereikbaar.
+- Carouselacties gebruiken een apart renderer-eventflowcontract: pointerdown binnen het menu bewaart het clickdoel; alleen een buitenklik sluit. Daardoor bereiken **Toon in Finder** en **Tonen in Verkenner** aantoonbaar de veilige main-processhandler.
+- De 0.8.0-audit-, evidence-, SBOM-, lockfile- en releasegates blijven behouden.
+
+### Behouden uit 0.8.0 final
 
 - Alle zes logische editor- en instellingenpulldowns gebruiken één herbruikbare eigen Grabbr-dropdown. De onderliggende waarden, change-events en settingsmigraties blijven gelijk, maar macOS-/Windows-native optiemenu’s worden niet meer getoond.
 - De component biedt een eigen SVG-chevron, geselecteerde optie, hover/focus/disabled, click-outside, maximaal één open menu, viewport-aware boven/onder-plaatsing en toetsenbordbediening met pijlen, Enter, Space, Escape, Home en End. Trigger, listbox en opties gebruiken correcte ARIA-semantiek.
@@ -19,7 +50,7 @@ De final-source bevriest de bevestigde RC2-functionaliteit en scherpt uitsluiten
 - De vier diagonale punten liggen werkelijk op de ellips via de ellipsparameterisatie en zijn geen bounding-boxhoeken. Dit werkt ook voor brede en hoge niet-cirkelvormige ellipsen.
 - Ellipsconnections bewaren expliciet `targetType: ellipse` en de geometrische uitwendige normal. Bij move/resize worden endpointpositie en normal vanuit de actuele ellips opnieuw berekend.
 - Automatische curves gebruiken de echte ellipsnormal, ook op diagonale ankers, zodat de aansluiting zoveel mogelijk loodrecht op de omtrek staat.
-- Bestaande contextfeedback, 12px-snapafstand, Option/Alt-bypass, detach/resnap, onafhankelijke endpoints, selection-handoff, curves, projectroundtrip en exportgedrag blijven behouden.
+- Bestaande contextfeedback, 30 zichtbare CSS-pixels snapafstand, Option/Alt-bypass, detach/resnap, onafhankelijke endpoints, selection-handoff, curves, projectroundtrip en exportgedrag blijven behouden.
 
 ### Expliciet Open Grabbr
 
@@ -29,7 +60,7 @@ De final-source bevriest de bevestigde RC2-functionaliteit en scherpt uitsluiten
 - **Laatste screenshot openen**, een carousel/history-item, een `.grabbr`-bestand, capture/hotkey en Instellingen behouden elk hun eigen expliciete intent.
 - Login/background-start blijft verborgen en onderdrukt een initiële activate zonder gebruikersactie.
 
-Zie `GITHUB-UPLOAD-MANIFEST-0.8.0.md` voor exact toevoegen, vervangen en verwijderen ten opzichte van de bevestigde RC2-source.
+Zie `GITHUB-UPLOAD-MANIFEST-0.8.2.md` voor exact toevoegen, vervangen en verwijderen ten opzichte van de bevestigde 0.8.1 screen-space-snapping-source.
 
 ## Nieuw in 0.7.10
 
@@ -147,7 +178,7 @@ Kader, pijl, lijn en ellips gebruiken één standaardinteractie: pointer indrukk
 
 De gekozen annotatietool blijft na commit actief, zodat direct een volgend object van hetzelfde type kan worden getekend. Dit geldt voor pijl, kader, lijn, ellips, stap, pen, blur, pixelate, redact en tekst. Een pointerdown op een handle of de reeds geselecteerde annotatie krijgt voorrang voor resize/verplaatsen; een pointerdown op leeg canvas start een nieuw object. **Selecteren** blijft de expliciete modus voor uitsluitend selectie en verplaatsing.
 
-Stap is een atomische click-tool: een click op leeg canvas plaatst direct precies één badge en bezit daarna geen pointer capture, drag of actieve handle meer. De badge blijft geselecteerd voor properties, maar blokkeert alleen binnen zijn werkelijke begrensde hitgebied. Een click op een bestaande stap of handle selecteert/movet/resizet zonder extra badge; een click ver weg plaatst direct 1, 2, 3 enzovoort.
+Stap gebruikt vanaf 0.8.1 dezelfde pointerdrag als connectors: indrukken start één badge, slepen toont direct magnetische ankerfeedback en loslaten commit de positie en eventuele relatie. Een korte klik blijft één stap plaatsen. De badge blijft geselecteerd voor properties, blokkeert alleen binnen zijn begrensde hitgebied en de tool blijft actief voor 1, 2, 3 enzovoort.
 
 In source/development mode logt Grabbr de OCR-fasen naar de terminal met prefix `[Grabbr OCR]`: selectie ontvangen, helperpreflight, helperstart, OCR-resultaatstatus, clipboardstatus en notificatiestatus. Alleen methode, platform, byteaantal en afmetingen worden gelogd — nooit de afbeelding of herkende tekst. In packaged mode staat deze logging uit, tenzij `GRABBR_OCR_DEBUG=1` expliciet is gezet.
 

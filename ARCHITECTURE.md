@@ -14,6 +14,20 @@
 
 De scheiding voorkomt dat instellingen, history, single-instance-lock en macOS-loginitem van een stabiele installatie worden hergebruikt. Globale hotkeys blijven per definitie systeembreed en kunnen dus nog steeds met een draaiende stabiele app conflicteren. De developmentconfig bouwt alleen het unpacked macOS `dir`-target, schakelt de release-updatebron uit en bevat een expliciete waarschuwing dat de lokale ad-hoc seal geen Developer ID-signature of notarization is.
 
+## Onderhoudsgrenzen vanaf 0.8.2
+
+0.8.2 voert geen rewrite uit, maar maakt vier bestaande verantwoordelijkheden expliciet. `document-model.js` levert `DocumentModel` voor de annotatiecollectie, ID-index en selectie. `interaction-engine.js` levert `InteractionEngine` voor de exclusieve lifecycle van drawing, moving, resizing, step placement en crop: precies één sessie kan actief zijn en iedere completion, cancel of handoff eindigt in idle. `canvas-renderer.js` levert `CanvasRenderer` voor de canvascompositie en het onderscheid tussen documentrender en editoroverlays. `persistence-coordinator.js` levert `PersistenceCoordinator` en serialiseert autosave, expliciete projectwrites en flushes via de bestaande `ProjectAutosaveQueue`.
+
+`ui-components.js` is de centrale rendererlaag voor bestaande buttons, iconen, dropdowns, sliders, dialogen, toggles en propertypanelen. De module verrijkt de huidige DOM en de bestaande `grabbr-dropdown.js`; instellingenpayloads, acties en visuele layout blijven compatibel.
+
+## Securitygrenzen vanaf 0.8.3
+
+- `browser-window-security.js` bewaakt lokale navigatie, blokkeert nieuwe vensters/webviews en hanteert deny-by-default sessionrechten.
+- `ipc-security.js` accepteert alleen afzenders uit de gebundelde lokale `src`-root en valideert per kanaal type en omvang vóór een main-processhandler wordt uitgevoerd.
+- `project-format-secure.js` begrenst en valideert de ZIP-envelope, JSON-structuur en afbeeldingsheaders voordat `project-format.js` legacyprojecten migreert.
+- Externe URLs worden nooit vanuit renderercontent geopend; alleen bestaande, repositorygebonden main-processhandlers mogen een gevalideerde HTTPS-URL aan de standaardbrowser doorgeven.
+- Deze grenzen veranderen geen editorfunctionaliteit en zijn afzonderlijk regressiegetest.
+
 ## Datamodel
 
 Een document bestaat uit:
@@ -34,7 +48,7 @@ Ondersteunde annotatietypen:
 - `pen`: puntenlijst;
 - `line`, `arrow`, `rect`, `ellipse`: begin- en eindpunt;
 - `text`: positie, tekst en fontgrootte;
-- `step`: positie, radius en nummer;
+- `step`: positie, radius, nummer en optionele `anchorConnection`;
 - `blur`, `pixelate`, `redact`: rechthoekige regio.
 
 `annotation-types.js` is vanaf 0.7.9 de centrale capabilityregistratie voor deze typen. De module beschrijft per type toolinteractie, coördinatenvorm, hit-testvorm, resizevorm en bewerkbare properties. `model.js` en `canvas-engine.js` consumeren die registratie in plaats van ieder een eigen typenlijst te onderhouden. Lijn en pijl publiceren bovendien stabiele `start`/`end`-endpointbeschrijvingen.
@@ -43,7 +57,7 @@ Ondersteunde annotatietypen:
 
 `connector-geometry.js` is de fase-3-domeingrens voor `straight`, `curved` en `auto`. Handmatige curves bewaren twee control-offsets, elk relatief aan het bijbehorende connector-eindpunt. Daardoor verschuift een control point mee wanneer het gekoppelde kaderanker verschuift, terwijl de gebruikerbocht behouden blijft. Automatische curves bewaren geen afgeleide control points: zij worden deterministisch uit eindpunten en ankerzijden berekend en kunnen daarom met één reset opnieuw worden opgebouwd. Een automatisch grab point verslepen materialiseert de actuele curve als handmatige `curved`-geometrie. De module voert nog geen obstacle routing uit.
 
-`connection-model.js` vormt vanaf 0.8.0 fase 1 een aparte domeingrens en levert in fase 2 ook de zuivere snapkandidaatselectie. Een `line` of `arrow` heeft expliciete `connections.start` en `connections.end`; elk eindpunt is `null` of verwijst via `{ targetId, anchor }` naar een stabiele kader-ID. Alleen `rect` is in deze fase een ankerdoel. Ieder kader publiceert acht deterministische ankers: vier hoeken en vier zijmiddens. De module valideert en resolveert relaties, maakt ongeldige verwijzingen veilig los, remapt interne relaties bij graph-copy en bevat geen DOM-, canvas- of Electron-afhankelijkheden. `snapCandidate()` gebruikt een vaste straal van 12 logische pixels, negeert verborgen en ongeschikte objecten, kiest de kleinste afstand en gebruikt bij een exacte gelijke afstand de hoogste scene-index.
+`connection-model.js` vormt vanaf 0.8.0 fase 1 een aparte domeingrens en levert in fase 2 ook de zuivere snapkandidaatselectie. Een `line` of `arrow` heeft expliciete `connections.start` en `connections.end`; elk eindpunt is `null` of verwijst via `{ targetId, anchor }` naar een stabiele kader-ID. Kaders en ellipsen publiceren acht deterministische ankers: vier diagonale punten en vier zijmiddens. De module valideert en resolveert relaties, maakt ongeldige verwijzingen veilig los, remapt interne relaties bij graph-copy en bevat geen DOM-, canvas- of Electron-afhankelijkheden. `snapCandidate()` accepteert naast het documentpunt een X/Y-schermschaal. Afstanden worden daardoor in zichtbare CSS-pixels vergeleken; verborgen en ongeschikte objecten worden genegeerd, de kleinste afstand wint en bij exacte gelijke afstand wint de hoogste scene-index.
 
 `canvas-engine.js` resolveert de graph na sceneherstel en geometriewijzigingen. Kaderverplaatsing en -resize laten gekoppelde eindpunten volgen. Handmatige connectorverplaatsing maakt beide eindpunten los; endpoint-resize maakt alleen het aangepaste eindpunt los. Dit gedrag is volledig scene-gebaseerd en valt daardoor automatisch onder Undo/Redo en autosave. Fase 2 laat de engine tijdens connector-draw en endpoint-resize een tijdelijke snapkandidaat toepassen. Alleen het relevante kader krijgt een editoroverlay; export passeert die overlay. `event.altKey` dekt zowel Option op macOS als Alt op Windows af. Fase 3 tekent geselecteerde curves met twee rustige control guides en grab points. Handle-radius en lijnbreedte gebruiken `visualScale()`, waardoor de bediening bij Retina/DPI en editorzoom visueel constant blijft. `render(true)` tekent uitsluitend documentinhoud en sluit selectie-, grab-point-, snap- en cropoverlays uit.
 
@@ -58,6 +72,10 @@ RC2 voegt `grabbr-dropdown.js` toe als kleine renderercomponent zonder wijziging
 Het ankermodel gebruikt een expliciete target-geometrieregistratie (`rect: box`, `ellipse: ellipse`). Rechthoeken behouden hun bestaande acht ankers. Ellipsankers gebruiken acht parameterhoeken op de werkelijke omtrek; ieder ellipspunt levert naast positie een genormaliseerde gradientnormal. Een ellipsconnection bewaart `targetType: ellipse` en deze normal in schema 3. `normalizeAnnotations()` herberekent beide bij move, resize en projectreopen, zodat automatische control points steeds de actuele omtreknormal volgen. Legacy rechthoekconnections blijven bytecompatibel zonder verplicht nieuw veld.
 
 `open-intent.js` scheidt home, laatste screenshot, history-item, projectbestand, capture en settings. Alleen home-intent mag naar een leeg startscherm resetten. `openGrabbrHome()` bewaart zichtbaar werk bij een gewone macOS activate, maar reset vanuit tray-only/no-visible-window. Bij hergebruik van een annotatievenster vraagt `resetWindowToHome()` eerst de renderer om pending autosave te flushen, verwijdert daarna uitsluitend window registry/payloadstate en laadt `mode=home`. De history store en projectbestanden worden niet gewijzigd; de homeflow registreert geen history. Login/background-start markeert tijdelijk activate-suppressie en toont geen venster.
+
+0.8.1 hergebruikt hetzelfde ankercontract voor stappen. Een stap bewaart maximaal één `anchorConnection` naar een kader of ellips; normalisatie zet het badge-middelpunt exact op het actuele anker. Target move/resize herberekent die positie, targetverwijdering maakt de stap vrij op de laatst geldige positie en copy/paste wist de relatie. `CanvasEngine.screenScale()` leidt rechtstreeks uit de actuele `getBoundingClientRect()` en de logische documentafmetingen af hoeveel CSS-pixels één documenteenheid inneemt. `snapProbe()` gebruikt die X/Y-schaal uniform voor pijl, lijn en stap: 30 CSS-pixels voor werkelijk snappen en 60 CSS-pixels voor vroege ankerfeedback. Het gesleepte connector-eindpunt of het uit de drag-offset vertaalde badge-middelpunt is steeds het meetpunt. Omdat CSS-pixels de invoereenheid zijn, wordt Retina/Windows-DPI niet nogmaals vermenigvuldigd. Tests dekken 30/50/100/200%, DPR 1/2, Windows 125%/150%, 30/30,01 en 60/60,01. Option/Alt schakelt snapping én feedback tijdelijk uit. De relatie blijft gewone scenedata en valt daardoor onder Undo/Redo, autosave, history en projectserialisatie.
+
+`application-menu.js` bouwt en registreert via een geïnjecteerde Electron `Menu`-API een platformcontract met Bestand, Instellingen en Help zonder rendererprivileges. Help gebruikt geen aparte windowflow meer: menu, F1, topbar en tray sturen `section: help` naar hetzelfde beveiligde lokale `settingsWindow`; de renderer activeert daar de Help-sectie. Er wordt geen remote content geladen. `history-menu-controller.js` houdt een pointerdown binnen het contextmenu intact tot de click is uitgevoerd en sluit uitsluitend bij buitenklik. `history-reveal.js` maakt van uitsluitend een history-ID een main-processactie: export, anders project, anders beheerde bron, gevolgd door absoluut-pad- en bestandsvalidatie en `shell.showItemInFolder`.
 
 ## Renderpipeline
 
@@ -215,7 +233,7 @@ Area capture volgt dezelfde route: na selectie maakt het hoofdproces direct een 
 
 Een leeg hoofdvenster vraagt na een geslaagde `annotation:open` via `window:close-empty-home` om vernietiging van uitsluitend zichzelf. Het hoofdproces accepteert dit alleen wanneer de afzender exact `mainWindow` is. De tray houdt het proces actief; bestaande annotatievensters worden niet geraakt.
 
-Het Instellingen-menu gebruikt een afzonderlijk `settingsWindow`. Een bestaande instance wordt getoond en gefocust; anders wordt één nieuw settings-mode-venster gemaakt. Hierdoor opent de native tray/menuactie direct Instellingen zonder een leeg capturevenster te tonen.
+Het Instellingen-menu gebruikt een afzonderlijk `settingsWindow`. Een bestaande instance wordt getoond, gefocust en naar de gevraagde sectie gestuurd; anders wordt één nieuw settings-mode-venster gemaakt. `settings-window.js` begrenst de voorkeurs-contentmaat 1040×820 en minimummaat 840×680 tot de workarea van het scherm bij de cursor. `useContentSize` houdt de renderermaat gelijk op macOS en Windows. De settings-mode-shell heeft geen documentoverflow; de inhoudskolom scrolt alleen wanneer de actieve sectie of workarea dat vereist. Hierdoor openen native tray/menuacties direct een ruime, consistente Instellingen- of Help-sectie zonder leeg capturevenster of onbedoelde outer scrollbar.
 
 ## Klembordpipeline
 

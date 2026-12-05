@@ -64,7 +64,8 @@ contextBridge.exposeInMainWorld('grabbr', {
     ipcRenderer.on('settings:updated', listener);
     return () => ipcRenderer.removeListener('settings:updated', listener);
   },
-  onOpenSettings:callback=>{const listener=()=>callback();ipcRenderer.on('settings:open',listener);return()=>ipcRenderer.removeListener('settings:open',listener);}
+  onOpenSettings:callback=>{const listener=(_event,payload)=>callback(payload);ipcRenderer.on('settings:open',listener);return()=>ipcRenderer.removeListener('settings:open',listener);}
+  ,onOpenHelp:callback=>{const listener=()=>callback();ipcRenderer.on('help:open',listener);return()=>ipcRenderer.removeListener('help:open',listener);}
   ,onReplaceAnnotation:callback=>{const listener=(_event,payload)=>callback(payload);ipcRenderer.on('annotation:replace',listener);return()=>ipcRenderer.removeListener('annotation:replace',listener);}
   ,onFlushAnnotation:callback=>{const listener=(_event,token)=>callback(token);ipcRenderer.on('annotation:flush-request',listener);return()=>ipcRenderer.removeListener('annotation:flush-request',listener);}
 });

@@ -1,23 +1,52 @@
 {
-  "schemaVersion": 1,
-  "release": "0.8.0",
-  "reviewedAt": "2026-12-02",
+  "schemaVersion": 2,
+  "release": "0.8.3",
+  "reviewedAt": "2026-12-05",
   "policy": {
     "productionCommand": "npm audit --omit=dev --audit-level=high",
     "productionHighOrCritical": "block",
     "developmentCritical": "block",
-    "developmentHigh": "require-explicit-review",
-    "developmentModerate": "record-and-review-when-tooling-chain-cannot-be-updated-safely"
+    "developmentHigh": "require-exact-temporary-review",
+    "developmentModerate": "report-only-with-full-evidence",
+    "temporaryExceptionRequiresProductionTotalZero": true
   },
   "findings": [
     {
       "package": "tar",
       "severity": "high",
       "scope": "development/build",
-      "decision": "accepted-if-present",
+      "decision": "temporary-exception",
+      "allowedVersions": [
+        "7.5.24"
+      ],
+      "expectedNodes": [
+        "node_modules/tar"
+      ],
+      "auditRange": "<=8.0.1",
       "requiresProductionAuditZero": true,
-      "remediation": "The validation helpers first run npm audit fix without --force and with package-lock-only/ignore-scripts. Revalidate this exception after that safe lockfile update; never use npm audit fix --force for 0.8.0.",
-      "rationale": "The reported tar finding is outside npm audit --omit=dev. It is therefore build-tooling evidence rather than a shipped production dependency. It may proceed only while the production audit remains at zero high/critical findings and the full report is retained. A safe non-forced lockfile remediation is preferred and attempted before this exception is consulted.",
+      "validUntil": "2026-12-19T23:59:59Z",
+      "requiredLockPackages": {
+        "node_modules/electron-builder": "26.18.1",
+        "node_modules/app-builder-lib": "26.18.1",
+        "node_modules/@electron/rebuild": "4.2.1",
+        "node_modules/node-gyp": "12.4.0",
+        "node_modules/tar": "7.5.24"
+      },
+      "remediation": "Replace tar 7.5.24 with tar 8.0.2 or newer only after electron-builder/app-builder-lib and node-gyp declare a compatible tar 8 range, then repeat macOS arm64 and Windows x64 packaged smoke tests. Do not use npm audit fix --force and do not force a transitive major override.",
+      "rationale": "tar 7.5.24 is present only in the pinned electron-builder 26.18.1 development/build tree and is absent from npm audit --omit=dev. Both app-builder-lib 26.18.1 and node-gyp 12.4.0 remain on the tar 7 major range, while the complete advisory set requires tar 8.0.2 or newer. Forcing tar 8 across those declared ranges is not a compatibility-preserving patch for 0.8.3.",
+      "riskControls": [
+        "npm audit --omit=dev must report zero vulnerabilities, not only zero high/critical findings",
+        "npm ci uses the reviewed package-lock.json and build inputs must come only from trusted project or vendor sources",
+        "the exception is rejected for any package version, lockfile node, dependency-chain version, audit range or advisory-set change",
+        "development critical findings always block and the complete audit reports, summary and CycloneDX SBOM are retained"
+      ],
+      "reassessmentTriggers": [
+        "the validUntil timestamp is reached",
+        "electron-builder, app-builder-lib, @electron/rebuild, node-gyp or tar changes version",
+        "npm reports a different tar advisory set, severity, affected range or node path",
+        "tar appears in production/runtime dependencies or production audit is no longer zero",
+        "untrusted archives become build input or native packaging behavior changes"
+      ],
       "advisories": [
         "GHSA-25mm-r35j-6hgm",
         "GHSA-mhqm-9wj8-w7r4",
@@ -37,20 +66,8 @@
         "GHSA-7c32-79xj-j3jp",
         "GHSA-72fp-85cc-g945",
         "GHSA-xm6h-2993-3ch9",
-        "GHSA-9hmx-4f52-v64x"
-      ]
-    },
-    {
-      "package": "minimatch",
-      "severity": "moderate",
-      "scope": "development/build",
-      "decision": "accepted-if-present",
-      "requiresProductionAuditZero": true,
-      "remediation": "Track a future compatible electron-builder/@electron/universal update. Do not apply the npm-proposed breaking electron-builder 25.1.0 change for the 0.8.0 final source.",
-      "rationale": "The reported chain is limited to electron-builder build tooling, while npm audit --omit=dev reports no production vulnerabilities. The available audit recommendation requires a breaking electron-builder change and is not suitable for the final stabilization round.",
-      "advisories": [
-        "GHSA-g3hv-75wg-m249",
-        "GHSA-c859-jr93-m5j4"
+        "GHSA-9hmx-4f52-v64x",
+        "GHSA-9239-v992-p74f"
       ]
     }
   ]

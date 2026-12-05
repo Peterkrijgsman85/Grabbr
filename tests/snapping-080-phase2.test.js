@@ -66,16 +66,16 @@ function harness() {
   return { engine, handlers, windowHandlers, calls, commits, event };
 }
 
-test('snapafstand is exact 12 logische pixels en alleen zichtbare kaders zijn geschikt', () => {
-  assert.equal(Connections.SNAP_DISTANCE, 12);
+test('standaard snapafstand is 30 pixels en alleen zichtbare kaders zijn geschikt', () => {
+  assert.equal(Connections.SNAP_DISTANCE, 30);
   const annotations = [
     frame('visible', 20, 20, 120, 100),
     frame('hidden', 200, 20, 300, 100, { hidden: true }),
     { id: 'ellipse', type: 'ellipse', x1: 20, y1: 150, x2: 120, y2: 230 }
   ];
   assert.deepEqual(Connections.snapCandidate(annotations, { x: 62, y: 20 }), { targetId: 'visible', anchor: 'n', x: 70, y: 20, distance: 8 });
-  assert.equal(Connections.snapCandidate(annotations, { x: 70, y: 32 }).distance, 12);
-  assert.equal(Connections.snapCandidate(annotations, { x: 70, y: 32.01 }), null);
+  assert.equal(Connections.snapCandidate(annotations, { x: 70, y: 50 }).distance, 30);
+  assert.equal(Connections.snapCandidate(annotations, { x: 70, y: 50.01 }), null);
   assert.equal(Connections.snapCandidate(annotations, { x: 250, y: 20 }), null);
   const ellipseCandidate=Connections.snapCandidate(annotations,{x:70,y:150});
   assert.deepEqual(ellipseCandidate,{targetId:'ellipse',anchor:'n',x:70,y:150,distance:0,targetType:'ellipse',normal:{x:0,y:-1}});
@@ -106,7 +106,7 @@ test('nieuwe lijn snapt begin en einde, toont contextankers tijdens drag en comm
   assert.deepEqual(h.engine.draft.connections.start, { targetId: 'frame-a', anchor: 'n' });
   assert.deepEqual({ x1: h.engine.draft.x1, y1: h.engine.draft.y1 }, { x1: 90, y1: 40 });
   h.handlers.pointermove(h.event(143, 82, 1, 1));
-  assert.deepEqual(h.engine.snapPreview, { targetId: 'frame-a', anchor: 'e', x: 140, y: 80, distance: Math.hypot(3, 2) });
+  assert.deepEqual(h.engine.snapPreview, { targetId: 'frame-a', anchor: 'e', x: 140, y: 80, distance: Math.hypot(3, 2), mode:'connector', snapped:true });
   assert.equal(h.calls.arcs.length >= 8, true);
   h.handlers.pointerup(h.event(143, 82, 1, 0));
   const line = h.engine.annotations.find(item => item.type === 'line');

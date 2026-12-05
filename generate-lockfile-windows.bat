@@ -8,13 +8,13 @@ if errorlevel 1 (
   goto :failed
 )
 
-echo Grabbr 0.8.0 final - volledige lokale lockfile- en securityvalidatie
+echo Grabbr 0.8.3 - volledige lokale lockfile- en securityvalidatie
 echo Bronmap: %CD%
 echo.
 
 where node >nul 2>&1
 if errorlevel 1 (
-  echo FAILED: Node.js is niet gevonden. Installeer Node.js 22 of nieuwer.
+  echo FAILED: Node.js is niet gevonden. Installeer Node.js 24 met npm 11.
   goto :failed
 )
 where npm >nul 2>&1
@@ -31,6 +31,16 @@ echo.
 echo --- npm-versie ---
 call npm --version
 if errorlevel 1 goto :failed
+for /f %%V in ('node -p "process.versions.node.split('.')[0]"') do set "NODE_MAJOR=%%V"
+for /f "tokens=1 delims=." %%V in ('call npm --version') do set "NPM_MAJOR=%%V"
+if not "%NODE_MAJOR%"=="24" (
+  echo FAILED: deze source vereist Node.js 24 en npm 11.
+  goto :failed
+)
+if not "%NPM_MAJOR%"=="11" (
+  echo FAILED: deze source vereist Node.js 24 en npm 11.
+  goto :failed
+)
 
 echo.
 echo --- Beginsituatie van gegenereerde validatiemappen vastleggen ---
@@ -75,7 +85,9 @@ call npm run check
 if errorlevel 1 goto :failed
 
 echo.
-echo --- Production- en development-audit plus CycloneDX-SBOM ---
+echo Securityreview: alleen exact tar@7.5.24 in de vastgelegde dev/buildketen kan tijdelijk worden geaccepteerd; iedere versie-, advisory-, scope-, node-, keten- of datumafwijking blokkeert.
+echo.
+echo --- Production- en development-audit, begrensde review plus CycloneDX-SBOM ---
 call npm run security:release
 if errorlevel 1 goto :failed
 

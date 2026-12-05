@@ -197,6 +197,23 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Enforce immutable released tags
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          error_file="$(mktemp)"
+          if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${GITHUB_REF_NAME}" >/dev/null 2>"$error_file"; then
+            echo "Release ${GITHUB_REF_NAME} bestaat al. Tags en release-assets worden niet overschreven."
+            exit 1
+          fi
+          if ! grep -q 'HTTP 404' "$error_file"; then
+            cat "$error_file"
+            echo 'Bestaande release kon niet betrouwbaar worden gecontroleerd.'
+            exit 1
+          fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
@@ -218,6 +235,8 @@ jobs:
             "Grabbr-${VERSION}-CycloneDX.json"
           )
           for file in "${required[@]}"; do test -s "dist/$file" || { echo "Missing release artifact: $file"; exit 1; }; done
+          node scripts/generate-artifact-manifest.js dist "$VERSION"
+          required+=("Grabbr-${VERSION}-artifact-manifest.json")
           (cd dist && sha256sum "${required[@]}" > "Grabbr-${VERSION}-SHA256SUMS.txt")
       - name: Create draft release with generated notes
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
@@ -237,4 +256,5 @@ jobs:
             dist/Grabbr-${{ needs.test.outputs.version }}-npm-audit-development.json
             dist/Grabbr-${{ needs.test.outputs.version }}-dependency-audit-summary.json
             dist/Grabbr-${{ needs.test.outputs.version }}-CycloneDX.json
+            dist/Grabbr-${{ needs.test.outputs.version }}-artifact-manifest.json
             dist/Grabbr-${{ needs.test.outputs.version }}-SHA256SUMS.txt

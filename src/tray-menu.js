@@ -15,6 +15,7 @@ function buildTrayTemplate(platform, actions, options={}) {
     {type:'separator'},
     {label:'Laatste screenshot openen',click:actions.openLastScreenshot},
     {label:'Instellingen',click:actions.openSettings,icon:icons.settings},
+    {label:'Help bij Grabbr…',click:actions.openHelp},
     {type:'separator'},
     {label:'Grabbr openen',click:actions.openApp,icon:icons.grabbr},
     {label:'Afsluiten',click:actions.quit}

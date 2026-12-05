@@ -1,7 +1,8 @@
-Grabbr 0.8.0 final — development source / lokale validatie
+Grabbr 0.8.3 — development source / lokale validatie
 
 BELANGRIJK
 Deze ZIP is broncode, geen definitief releasebewijs. Maak geen releaseclaim voordat een volledige package-lock.json, npm ci, alle tests/checks, dependency-audit, SBOM, beide packaged smoke-tests en de relevante native checklist zijn geslaagd.
+Gebruik Node.js 24 en npm 11. De helpers stoppen bij een andere majorversie.
 
 EENVOUDIGE ROUTE OP macOS
 1. Pak de source-ZIP uit.
@@ -16,8 +17,9 @@ Beide helpers:
 - proberen eerst npm audit fix zonder --force, uitsluitend package-lock-only en ignore-scripts;
 - verwijderen alleen de lokale node_modules-map;
 - voeren npm ci --ignore-scripts --no-audit --no-fund uit;
+- controleren package-, lockfile- en toolchainmetadata reproduceerbaar met npm run lockfile:verify;
 - draaien npm test en npm run check;
-- draaien npm run security:release voor de harde productionaudit, volledige developmentaudit, review-samenvatting en CycloneDX-SBOM;
+- draaien npm run security:release voor de harde productionaudit, volledige developmentaudit, exact begrensde tijdelijke tar-review, review-samenvatting en CycloneDX-SBOM;
 - ruimen pas na al deze geslaagde stappen node_modules/ op en bewaren release-evidence/ voor review;
 - verwijderen ook smoke-results/, release-test/ en vergelijkbare allowlisted output als die map pas tijdens dezelfde run ontstond;
 - behouden optionele buildoutput die al vóór de run bestond;
@@ -57,5 +59,8 @@ Dubbelklik op build-macos-development-app.command. Dit bouwt in een tijdelijke k
 NATIVE RELEASEVALIDATIE
 Volg NATIVE-RELEASE-CHECKLIST.md volledig voor macOS arm64 en Windows x64. De GitHub tagworkflow voert de geautomatiseerde packaged smoke uit; DMG/ZIP, Setup en Portable moeten daarnaast handmatig op echte doelplatformen worden getest.
 
+SECURITYREVIEW
+Lees SECURITY-REVIEW-0.8.3.md. Alleen exact tar@7.5.24 in de vastgelegde dev/buildketen kan tijdelijk tot 2026-12-19 worden geaccepteerd. Iedere versie-, advisory-, scope-, node-, keten- of datumafwijking blokkeert. De productionaudit moet exact 0 vulnerabilities blijven.
+
 GITHUB HANDMATIG UPLOADEN
-Volg GITHUB-UPLOAD-MANIFEST-0.8.0.md. Een ZIP uploaden of uitpakken over bestaande GitHub-bestanden verwijdert verouderde bestanden niet automatisch.
+Volg GITHUB-UPLOAD-MANIFEST-0.8.3.md. Een ZIP uploaden of uitpakken over bestaande GitHub-bestanden verwijdert verouderde bestanden niet automatisch.

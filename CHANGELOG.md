@@ -2,6 +2,69 @@
 
 Alle belangrijke wijzigingen aan Grabbr worden in dit bestand bijgehouden.
 
+## 0.8.3 — 2026-12-05
+
+### Security, GitHub-proces en releasebetrouwbaarheid
+
+- Electron BrowserWindow- en sessiondefaults expliciet gehard; navigatie, redirects, webviews en pop-ups geblokkeerd.
+- Default-deny CSP en centrale, gevalideerde IPC-sendergate toegevoegd.
+- `.grabbr` ZIP-, JSON-, schema- en afbeeldingsvalidatie begrensd en aangescherpt.
+- PR-CI opgesplitst in verplichte tests, statische checks en securitygate; branch- en tagbescherming gedocumenteerd.
+- Bestaande tag-triggered Draft Release-flow behouden en uitgebreid met immutable-releasecheck, artifactmanifest en SHA-256-set.
+- Lockfile-, audit- en SBOM-validatie reproduceerbaarder gemaakt; Electron 45.5.0 en electron-builder 26.18.1 ongewijzigd.
+- Dev/build `tar@7.5.24` krijgt geen geforceerde major override maar een tijdelijke schema-2-review met exacte controle op versie, node, affected range, twintig advisories, dependencyketen, production=0 en vervaldatum 2026-12-19.
+- Iedere nieuwe of ontbrekende tar-advisory, versie-/keten-/scopewijziging of verlopen review blokkeert; development-moderate blijft report-only volledig in audit evidence en SBOM zichtbaar.
+- Geen nieuwe gebruikersfunctionaliteit; 0.8.2-interacties, snapping, connectors, OCR, history/autosave en lokale Help behouden.
+
+## 0.8.2 — 2026-12-05
+
+### Technische onderhoudsronde
+
+- Eén expliciete `InteractionEngine` bewaakt de pointerlevenscyclus. Drawing, moving, resizing, step placement en crop kunnen niet meer gelijktijdig actief zijn; handoff, completion en cancel keren atomisch terug naar idle.
+- `DocumentModel`, `CanvasRenderer` en `PersistenceCoordinator` vormen afzonderlijke grenzen voor documentstate, canvascompositie en geserialiseerde projectwrites, zonder wijziging aan het `.grabbr`-schema.
+- `GrabbrUIComponents` centraliseert iconen, buttons, dropdowns, sliders, dialogen, toggles en propertypanelen bovenop de bestaande markup en styling.
+- De bestaande lokale Help is volledig behouden en vermeldt nu correct de 30 zichtbare CSS-schermpixels voor stap-, pijl- en lijnsnapping.
+- Nieuwe interaction/regressietests voeren de werkelijke pointerflows uit voor tekenen, selecteren, slepen, resizen, snapping, detach/resnap, curves en stappen, plus autosave, history en projectroundtrip.
+- Electron 45.5.0 en electron-builder 26.18.1 blijven ongewijzigd; er is geen nieuwe gebruikersfunctionaliteit toegevoegd.
+
+## 0.8.1 — 2026-12-05
+
+### Correctieronde na praktijktest
+
+- Help is een duidelijke zesde sectie in de bestaande Instellingen-navigatie. Het Electron-applicatiemenu, F1, de zichtbare Help-knop en het traymenu openen rechtstreeks **Instellingen → Help**. De inhoud is uitgebreid tot een substantiële taakgerichte Nederlandse handleiding met dertien scanbare onderwerpen, concrete stappen, waarschuwingen en troubleshooting; alles blijft lokaal zonder externe links.
+- Het zelfstandige Instellingen-venster gebruikt op macOS en Windows een consistente contentmaat van 1040×820 met 840×680 als normale minimumgrootte. De maat wordt begrensd door de actuele display-workarea, gebruikt `useContentSize` om titelbalkverschillen te neutraliseren en schakelt op kleinere schermen over naar horizontale sectienavigatie met uitsluitend interne, bereikbare contentscroll.
+- De onbedoelde verticale vensterscrollbar is verwijderd: document en settings-shell blijven overflowvrij; alleen de inhoudskolom scrolt wanneer een werkelijk lange sectie of kleine workarea dat vereist. Algemeen past bij 1040×820 zonder scrollbar en Help blijft tot het laatste onderwerp bereikbaar.
+- Het lege startscherm gebruikt geen vier afzonderlijk omlijnde tegels meer. De rustige tweekolomslayout en verwijzing naar **Vastleggen ▾** blijven behouden; iedere hotkey wordt nu per toets/modifier gerenderd met gelijke hoogte, fontgrootte, padding, baseline en verticale centrering in platformconforme macOS-/Windows-notatie.
+- Het bevestigde tandwielpad uit de bovenbalk is als dezelfde 1,75px-SVG naar een scherpe 32px native menuasset gerenderd. Zowel het macOS-appmenu als het Windows System Tray-menu gebruiken die asset op 16px; macOS behandelt hem als template image.
+- Instellingen, Kopiëren en Opslaan gebruiken één optisch uitgelijnde 24px-SVG-taal met afgeronde 1,75px-strokes, consistente 36px-knoppen en expliciete hover-, focus-, active- en disabled-states. Kopiëren en sluiten/minimaliseren gebruiken compacte badges binnen dezelfde iconenfamilie; alle acties, tooltips en ARIA-labels blijven gelijk.
+- De carousel-contextmenu-eventflow is gerepareerd: een document-level pointerdown verwijderde het menu voorheen al vóór de daaropvolgende click kon uitvoeren. Interne pointerdown blijft nu in het menu; alleen een echte buitenklik sluit het.
+- De complete reveal-keten is afgedekt: renderer geeft uitsluitend een history-ID door, preload gebruikt het vaste IPC-kanaal, main haalt het vertrouwde historyrecord op, kiest export → project → beheerde bron, valideert een absoluut bestaand bestand en roept `shell.showItemInFolder` aan. macOS- en Windows-paden en zichtbare foutresultaten zijn met geïnjecteerde Electron-contracttests uitgevoerd.
+- Snapping voor stappen, pijlpunten en lijneindpunten gebruikt nu één uniforme straal van 30 zichtbare CSS-schermpixels in plaats van documentpixels. Dezelfde schermmetriek toont vanaf 60 CSS-pixels alle acht contextankers en bepaalt de actieve highlight; het gesnapte punt landt exact op het anker. De berekening gebruikt de actuele canvas-rect/documenttransformatie zonder `devicePixelRatio` dubbel toe te passen.
+- Nieuwe gedragsmatige tests voeren menu- en trayiconcontracten, Help-inhoud, hotkeycap-layout in echte Chromium, Help-sectierouting, platformonafhankelijke vensterbegrenzing, renderer pointerdown→click, macOS-/Windows-reveal, excentrische step-grab, alle drie annotatietypen, alle acht ankers, 30/50/100/200% zoom, DPR 1/2, Windows 125%/150% scaling en 30/30,01- plus 60/60,01-grensdetectie werkelijk uit.
+
+### Polish
+
+- Tekst op Kopiëren, Opslaan en Instellingen in de editorbovenbalk vervangen door compacte SVG-iconen met hover-tooltips, focusweergave en ARIA-labels. De kopieerknop weerspiegelt **Alleen kopiëren**, **Kopiëren en sluiten** of **Kopiëren en minimaliseren** zonder de bestaande logica te wijzigen.
+- Het lege startscherm vereenvoudigd: dubbele captureknoppen en **Project openen** verwijderd, alle actuele capturehotkeys dynamisch en platformconform getoond en een verwijzing naar **Vastleggen ▾** toegevoegd.
+- De annotatietoolbar verbreed en de scrollbar visueel rustig gemaakt terwijl scrollen op lage vensters beschikbaar blijft. De carousel behoudt horizontale scroll en voorkomt verticale overflow zonder thumbnails af te knippen.
+
+### Opgelost
+
+- Carouselactie toont op macOS **Toon in Finder** en op Windows **Tonen in Verkenner** en werkt via `shell.showItemInFolder` in het main process. Het vaste beleid is export → project → beheerde bron; ontbrekende bestanden geven een zichtbare fout.
+- De renderer geeft voor deze actie alleen een history-ID door en kan geen willekeurig bestandspad laten openen.
+
+### Toegevoegd
+
+- Stappen snappen met hun middelpunt op dezelfde acht kader- en ellipsankers als pijl-/lijneindpunten. De directe drag/snap-interactie ondersteunt target-follow bij move/resize, detach/resnap, Option/Alt-bypass, Undo/Redo, ongesnapte copy/paste, autosave, history en `.grabbr`-roundtrip.
+- Volledig lokale Help in Grabbr-stijl voor capture, OCR, annotaties, snapping, curves, stappen, projecten, geschiedenis, hotkeys, kopiëren/opslaan, updates en troubleshooting.
+- Native applicatiemenucontracten voor macOS en Windows met Help, Instellingen en Project openen; Windows houdt het menu zichtbaar en de compacte Instellingen-knop blijft daarnaast in de bovenbalk.
+- Gerichte 0.8.1-regressietests voor UI-polish, platformmenu's, veilige file reveal en step snapping.
+
+### Behouden
+
+- Electron 45.5.0, electron-builder 26.18.1, lockfilebeleid, production/runtime-audit, developmentreview, SBOM en de bestaande releasegates.
+- Geen `.app`, `.exe`, tag of GitHub-release gemaakt.
+
 ## 0.8.0 — 2026-12-02
 
 ### Final: dependency-audit en release-evidence

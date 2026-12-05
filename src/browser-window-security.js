@@ -36,8 +36,31 @@ function installBrowserWindowSecurity(win, options = {}) {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event, url) => guard(event, url, 'navigation'));
+  win.webContents.on('will-frame-navigate', (event, url) => guard(event, url, 'frame-navigation'));
   win.webContents.on('will-redirect', (event, url) => guard(event, url, 'redirect'));
+  win.webContents.on('will-attach-webview', event => {
+    event.preventDefault();
+    blocked({ kind: 'webview', url: '' });
+  });
   return win;
 }
 
-module.exports = { isInside, isTrustedLocalUrl, installBrowserWindowSecurity };
+function installSessionSecurity(targetSession, options = {}) {
+  if (!targetSession) throw new TypeError('Een geldige Electron-session is vereist.');
+  const blocked = typeof options.onBlocked === 'function' ? options.onBlocked : () => {};
+  targetSession.setPermissionCheckHandler?.((_webContents, permission, origin) => {
+    blocked({ kind: 'permission-check', permission, origin: origin || '' });
+    return false;
+  });
+  targetSession.setPermissionRequestHandler?.((_webContents, permission, callback, details) => {
+    blocked({ kind: 'permission-request', permission, origin: details?.requestingUrl || '' });
+    callback(false);
+  });
+  targetSession.setDevicePermissionHandler?.(details => {
+    blocked({ kind: 'device-permission', permission: details?.deviceType || '', origin: details?.origin || '' });
+    return false;
+  });
+  return targetSession;
+}
+
+module.exports = { isInside, isTrustedLocalUrl, installBrowserWindowSecurity, installSessionSecurity };
