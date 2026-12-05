@@ -1,4 +1,4 @@
-Grabbr Development 0.8.3
+Grabbr Development 1.0.0
 
 Deze app is uitsluitend een lokale development/testbuild.
 

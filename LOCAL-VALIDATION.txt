@@ -1,66 +1,28 @@
-Grabbr 0.8.3 — development source / lokale validatie
+Grabbr lokale validatie
 
-BELANGRIJK
-Deze ZIP is broncode, geen definitief releasebewijs. Maak geen releaseclaim voordat een volledige package-lock.json, npm ci, alle tests/checks, dependency-audit, SBOM, beide packaged smoke-tests en de relevante native checklist zijn geslaagd.
-Gebruik Node.js 24 en npm 11. De helpers stoppen bij een andere majorversie.
+Vereist:
+- Node.js 26 LTS
+- npm 11
+- netwerktoegang tot het ingestelde npm-register
 
-EENVOUDIGE ROUTE OP macOS
-1. Pak de source-ZIP uit.
-2. Dubbelklik op generate-lockfile-macos.command.
+macOS:
+  dubbelklik generate-lockfile-macos.command
 
-EENVOUDIGE ROUTE OP WINDOWS
-1. Pak de source-ZIP uit.
-2. Dubbelklik op generate-lockfile-windows.bat.
+Windows:
+  dubbelklik generate-lockfile-windows.bat
 
-Beide helpers:
-- genereren/bijwerken de volledige package-lock.json zonder deze bij een fout te verwijderen;
-- proberen eerst npm audit fix zonder --force, uitsluitend package-lock-only en ignore-scripts;
-- verwijderen alleen de lokale node_modules-map;
-- voeren npm ci --ignore-scripts --no-audit --no-fund uit;
-- controleren package-, lockfile- en toolchainmetadata reproduceerbaar met npm run lockfile:verify;
-- draaien npm test en npm run check;
-- draaien npm run security:release voor de harde productionaudit, volledige developmentaudit, exact begrensde tijdelijke tar-review, review-samenvatting en CycloneDX-SBOM;
-- ruimen pas na al deze geslaagde stappen node_modules/ op en bewaren release-evidence/ voor review;
-- verwijderen ook smoke-results/, release-test/ en vergelijkbare allowlisted output als die map pas tijdens dezelfde run ontstond;
-- behouden optionele buildoutput die al vóór de run bestond;
-- tonen welke mappen zijn verwijderd en bevestigen dat de bronmap klaar is voor GitHub-upload;
-- tonen pas SUCCESS als alle stappen inclusief cleanup slagen.
+De helper genereert de volledige package-lock.json, voert een schone exacte installatie uit en draait:
+- npm run lockfile:verify
+- npm test
+- npm run check
+- npm run security:release
 
-Bij een fout wordt de succescleanup niet uitgevoerd. Gegenereerde diagnostische output mag dan blijven staan voor troubleshooting. package-lock.json, source, tests, scripts, documentatie en configuratie worden nooit door de cleanup verwijderd.
+Alleen SUCCESS is bruikbaar voor een commit. Controleer daarna release-evidence/ en commit de volledige package-lock.json. Upload node_modules, release-evidence, dist, release, smoke-results of lokale appbundles nooit naar GitHub.
 
-HANDMATIGE STAPPEN (macOS/Linux-shell)
-npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-npm run audit:fix:safe
-rm -rf node_modules
-npm ci --ignore-scripts --no-audit --no-fund
-npm test
-npm run check
-npm run security:release
-rm -rf node_modules  # bewaar release-evidence voor review
-
-HANDMATIGE STAPPEN (Windows PowerShell)
-npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-npm run audit:fix:safe
-Remove-Item node_modules -Recurse -Force -ErrorAction SilentlyContinue
-npm ci --ignore-scripts --no-audit --no-fund
-npm test
-npm run check
-npm run security:release
-Remove-Item node_modules -Recurse -Force -ErrorAction SilentlyContinue
-
-Controleer daarna minimaal:
-node -e "const l=require('./package-lock.json'); console.log(Object.keys(l.packages||{}).length)"
-
-De waarde moet groter dan 50 zijn. Controleer audit/SBOM vóór de laatste opruimstap. Bewaar de lokale `release-evidence/` voor controle; de map staat in `.gitignore`. De tagworkflow maakt en publiceert later opnieuw evidence bij de exacte releasecommit.
-
-LOKALE macOS-APP TESTEN ZONDER npm start
-Dubbelklik op build-macos-development-app.command. Dit bouwt in een tijdelijke kopie local-macos-build/Grabbr Development.app met aparte bundle-ID com.grabbr.app.development en gescheiden gebruikersdata. Deze app is alleen ad-hoc verzegeld, niet Developer ID-signed en niet genotariseerd. Schakel Start met besturingssysteem weer uit voordat je de development-app definitief verwijdert.
-
-NATIVE RELEASEVALIDATIE
-Volg NATIVE-RELEASE-CHECKLIST.md volledig voor macOS arm64 en Windows x64. De GitHub tagworkflow voert de geautomatiseerde packaged smoke uit; DMG/ZIP, Setup en Portable moeten daarnaast handmatig op echte doelplatformen worden getest.
-
-SECURITYREVIEW
-Lees SECURITY-REVIEW-0.8.3.md. Alleen exact tar@7.5.24 in de vastgelegde dev/buildketen kan tijdelijk tot 2026-12-19 worden geaccepteerd. Iedere versie-, advisory-, scope-, node-, keten- of datumafwijking blokkeert. De productionaudit moet exact 0 vulnerabilities blijven.
-
-GITHUB HANDMATIG UPLOADEN
-Volg GITHUB-UPLOAD-MANIFEST-0.8.3.md. Een ZIP uploaden of uitpakken over bestaande GitHub-bestanden verwijdert verouderde bestanden niet automatisch.
+Voor releasevoorbereiding:
+1. open een PR naar main;
+2. wacht op de drie beschermde CI-checks;
+3. merge de beoordeelde commit;
+4. start Prepare Release (no tag) met de exacte main-SHA;
+5. rond NATIVE-RELEASE-CHECKLIST.md af;
+6. maak pas daarna de immutable versietag.

@@ -27,6 +27,14 @@
   let sceneSwitchChain = Promise.resolve();
   let sceneLoading = windowMode === 'annotation';
   let pendingTool = null;
+  let pendingSettingsPatch = {};
+  let settingsSaveTimer = null;
+  let settingsSaveQueue = Promise.resolve();
+  let settingsSaveInFlight = 0;
+  let settingsLastSaveError = null;
+  const language=()=>GrabbrI18n.normalizeLanguage(appInfo.general?.resolvedLanguage||appInfo.general?.language);
+  const t=(key,variables)=>GrabbrI18n.t(language(),key,variables);
+  const ts=value=>GrabbrI18n.translateStatic(language(),value);
   const CAPTURE_MODES = Object.freeze({
     window:{label:'Venster vastleggen',icon:'../assets/menu/window.png'},
     region:{label:'Gebied vastleggen',icon:'../assets/menu/region.png'},
@@ -49,7 +57,7 @@
     onTextRequest: (_point, callback) => openTextDialog(callback),
     onTextEditRequest: item => openTextDialog(text=>engine.updateTextById(item.id,text)||true,item.text),
     onCropChange: valid => { $('#cropActions').classList.remove('hidden'); $('#applyCrop').disabled = !valid; },
-    onBaseChanged: () => { applyZoom(); updateDocumentInfo(); showToast('Screenshot bijgesneden'); }
+    onBaseChanged: () => { applyZoom(); updateDocumentInfo(); showToast(t('screenshotCropped')); }
   });
   const persistence = new GrabbrPersistence.PersistenceCoordinator({
     hasDocument:()=>Boolean(engine.image),
@@ -61,6 +69,7 @@
   const textDialog=new GrabbrTextDialog.TextDialogController({modal:$('#textModal'),input:$('#textInput'),submitButton:$('#addText'),errorOutput:$('#textError'),editor:canvas});
   async function init() {
     appInfo = await window.grabbr.getAppInfo();
+    GrabbrI18n.applyDocument(document,language());
     document.documentElement.classList.add(`platform-${appInfo.platform}`);
     document.body.classList.add(`platform-${appInfo.platform}`);
     document.body.dataset.windowMode = windowMode;
@@ -77,12 +86,14 @@
     renderPersonalColorPresets();
     syncInspectorControls();
     $('#arrowStyle').value=appInfo.editor?.arrowStyle==='classic'?'classic':'modern';
+    $('#linePattern').value=GrabbrConnectorStyle.normalizeLinePattern(appInfo.editor?.linePattern);
+    $('#arrowheads').value=GrabbrConnectorStyle.normalizeArrowheads(appInfo.editor?.arrowheads);
     $('#connectionStyle').value=GrabbrConnectorGeometry.normalizeConnectionStyle(appInfo.editor?.connectionStyle,'auto');
     GrabbrUIComponents.syncAll(document);
     updateHistoryUI();
     window.grabbr.onOpenCapture(mode => openCapture(mode));
     window.grabbr.onCaptureError(message => showToast(message, true));
-    window.grabbr.onSettingsUpdated(settings => { appInfo = { ...appInfo, ...settings }; engine.configureDefaults(appInfo.editor||{});syncObscureIntensityUI();renderPersonalColorPresets();syncInspectorControls();lastCaptureMode=normalizeCaptureMode(appInfo.general?.lastCaptureMode);renderCaptureSplitButton();renderCaptureMenuHotkeys();renderEmptyStateHotkeys();updateCopyButtonLabel();applyCarouselPreference(appInfo.general?.recentScreenshotsExpanded===true);renderUpdateStatus(); });
+    window.grabbr.onSettingsUpdated(settings => applySettingsSnapshot(settings));
     window.grabbr.onOpenSettings(payload=>openSettings(payload?.section));
     window.grabbr.onOpenHelp?.(()=>openHelp());
     window.grabbr.onReplaceAnnotation(payload=>queueSceneReplacement(payload));
@@ -97,7 +108,7 @@
     }
     if(windowMode==='settings') openSettings(initialSettingsSection);
     if(windowMode==='help') openHelp();
-    $('#statusText').textContent = `Klaar · gebied ${formatShortcut(appInfo.shortcuts.region)}`;
+    $('#statusText').textContent = `${t('ready')} · ${ts('Gebied').toLowerCase()} ${formatShortcut(appInfo.shortcuts.region)}`;
   }
 
   function bindUI() {
@@ -166,6 +177,8 @@
     $('#pixelBlockSize').addEventListener('change',()=>commitObscureIntensity('pixelate'));
     $('#annotationShadow').addEventListener('change',e=>{const value=e.currentTarget.checked===true,item=engine.getSelectedAnnotation();if(GrabbrModel.supportsAnnotationShadow(item))engine.applySelectedProperties({annotationShadow:value},true);else engine.setStyle({annotationShadow:value});});
     $('#arrowStyle').addEventListener('change',e=>{engine.setStyle({arrowStyle:e.target.value});engine.applySelectedProperties({arrowStyle:e.target.value},true);});
+    $('#linePattern').addEventListener('change',e=>{engine.setStyle({linePattern:e.target.value});engine.applySelectedProperties({linePattern:e.target.value},true);});
+    $('#arrowheads').addEventListener('change',e=>{engine.setStyle({arrowheads:e.target.value});engine.applySelectedProperties({arrowheads:e.target.value},true);});
     $('#connectionStyle').addEventListener('change',e=>{engine.setStyle({connectionStyle:e.target.value});engine.applySelectedProperties({connectionStyle:e.target.value},true);});
     $('#resetAutomaticCurve').addEventListener('click',()=>{engine.setStyle({connectionStyle:'auto'});if(!engine.resetSelectedAutomaticCurve(true))$('#connectionStyle').value='auto';});
     bindManualNumeric('stroke',1,200,value=>{engine.setStyle({width:value});engine.applySelectedProperties({width:value},true);});
@@ -174,6 +187,7 @@
     bindManualNumeric('blur',2,40,value=>applyObscureIntensity('blur',value,true));
     bindManualNumeric('pixel',3,40,value=>applyObscureIntensity('pixelate',value,true));
     bindSettingsNumeric('defaultStroke',1,200);bindSettingsNumeric('defaultFont',1,200);bindSettingsNumeric('defaultStep',1,200);bindSettingsNumeric('defaultBlur',2,40);bindSettingsNumeric('defaultPixel',3,40);
+    bindSettingsAutosave();
     $('#undoBtn').addEventListener('click', undo);
     $('#redoBtn').addEventListener('click', redo);
     $('#zoomIn').addEventListener('click', () => setZoom(zoom + .1));
@@ -194,7 +208,7 @@
   }
 
   function normalizeCaptureMode(mode){return Object.prototype.hasOwnProperty.call(CAPTURE_MODES,mode)?mode:'region';}
-  function renderCaptureSplitButton(){const mode=normalizeCaptureMode(lastCaptureMode),definition=CAPTURE_MODES[mode];$('#capturePrimaryIcon').src=definition.icon;$('#capturePrimaryLabel').textContent=definition.label;$('#capturePrimary').setAttribute('aria-label',definition.label);$('#capturePrimary').dataset.captureMode=mode;}
+  function renderCaptureSplitButton(){const mode=normalizeCaptureMode(lastCaptureMode),definition=CAPTURE_MODES[mode],label=ts(definition.label);$('#capturePrimaryIcon').src=definition.icon;$('#capturePrimaryLabel').textContent=definition.label;$('#capturePrimaryLabel').textContent=label;$('#capturePrimary').setAttribute('aria-label',label);$('#capturePrimary').dataset.captureMode=mode;}
   function renderCaptureMenuHotkeys(){for(const output of $$('#captureMenu [data-hotkey]'))renderShortcutKeys(output,appInfo.shortcuts?.[output.dataset.hotkey]);}
   function renderEmptyStateHotkeys(){for(const key of ['window','region','screen','ocr'])renderShortcutKeys($(`#emptyHotkey${key[0].toUpperCase()}${key.slice(1)}`),appInfo.shortcuts?.[key]);}
   async function rememberCaptureMode(mode){mode=normalizeCaptureMode(mode);lastCaptureMode=mode;renderCaptureSplitButton();const result=await window.grabbr.updateLastCaptureMode(mode);if(!result?.ok)showToast(result?.reason||'Laatste captureactie kon niet worden opgeslagen.',true);return result;}
@@ -228,7 +242,7 @@
     $('#statusText').textContent = toolHelp(tool);
     syncInspectorControls();
   }
-  function updateCopyButtonLabel(){const action=appInfo.annotation?.afterCopy||appInfo.general?.afterCopy||'copy',label=action==='close'?'Kopiëren en sluiten':action==='minimize'?'Kopiëren en minimaliseren':'Kopiëren',button=$('#copyBtn');button.innerHTML=GrabbrUIComponents.icon(action)||GrabbrUIComponents.icon('copy');button.title=`${label} (${appInfo.platform==='darwin'?'⌘':'Ctrl'}+C)`;button.setAttribute('aria-label',label);button.dataset.action=action;}
+  function updateCopyButtonLabel(){const action=appInfo.annotation?.afterCopy||appInfo.general?.afterCopy||'copy',fallbackLabel=action==='close'?'Kopiëren en sluiten':action==='minimize'?'Kopiëren en minimaliseren':'Kopiëren',label=ts(fallbackLabel),button=$('#copyBtn');button.innerHTML=GrabbrUIComponents.icon(action)||GrabbrUIComponents.icon('copy');button.title=`${label} (${appInfo.platform==='darwin'?'⌘':'Ctrl'}+C)`;button.setAttribute('aria-label',label);button.dataset.action=action;}
 
   function setNumericDisplay(prefix,value){
     const sliderIds={stroke:'strokeWidth',font:'fontSize',step:'stepSize',blur:'blurRadius',pixel:'pixelBlockSize'};
@@ -253,8 +267,61 @@
     const slider=$(`#${sliderIds[prefix]}`); const button=$(`#${prefix}Value`),input=$(`#${prefix}Manual`);
     const show=value=>{const n=Math.round(Number(value));slider.value=GrabbrNumericValues.sliderPosition(n,Number(slider.min),Number(slider.max));button.textContent=`${n} px`;button.dataset.value=n;};
     slider.addEventListener('input',()=>show(slider.value));button.addEventListener('click',()=>{input.value=button.dataset.value;button.classList.add('hidden');input.classList.remove('hidden');input.focus();input.select();});
-    input.addEventListener('keydown',e=>{if(e.key==='Escape'){input.classList.add('hidden');button.classList.remove('hidden');}if(e.key==='Enter'){e.preventDefault();const v=GrabbrNumericValues.normalizeManualValue(input.value,min,max);if(v!==null)show(v);input.classList.add('hidden');button.classList.remove('hidden');}});input.addEventListener('blur',()=>{input.classList.add('hidden');button.classList.remove('hidden');});
+    input.addEventListener('keydown',e=>{if(e.key==='Escape'){input.classList.add('hidden');button.classList.remove('hidden');}if(e.key==='Enter'){e.preventDefault();const v=GrabbrNumericValues.normalizeManualValue(input.value,min,max);if(v!==null){show(v);slider.dispatchEvent(new Event('input',{bubbles:true}));}input.classList.add('hidden');button.classList.remove('hidden');}});input.addEventListener('blur',()=>{input.classList.add('hidden');button.classList.remove('hidden');});
     slider._showValue=show;
+  }
+
+  function mergeSettingsPatch(target,patch){
+    const merged={...target};
+    for(const [section,values] of Object.entries(patch||{}))merged[section]={...(merged[section]||{}),...(values||{})};
+    return merged;
+  }
+  function setSettingsSaveStatus(message,error=false){
+    const output=$('#settingsSaveStatus');if(!output)return;
+    output.textContent=ts(message);output.classList.toggle('error',error);
+  }
+  function scheduleSettingsPatch(patch,delay=0){
+    pendingSettingsPatch=mergeSettingsPatch(pendingSettingsPatch,patch);settingsLastSaveError=null;setSettingsSaveStatus('Opslaan…');
+    if(settingsSaveTimer)clearTimeout(settingsSaveTimer);
+    settingsSaveTimer=setTimeout(()=>{settingsSaveTimer=null;flushSettingsAutosave();},delay);
+  }
+  async function flushSettingsAutosave(){
+    if(settingsSaveTimer){clearTimeout(settingsSaveTimer);settingsSaveTimer=null;}
+    if(!Object.keys(pendingSettingsPatch).length)return settingsSaveQueue;
+    const patch=pendingSettingsPatch;pendingSettingsPatch={};settingsSaveInFlight+=1;
+    settingsSaveQueue=settingsSaveQueue.catch(()=>{}).then(async()=>{
+      const result=await window.grabbr.updateSettingsPatch(patch);
+      if(!result?.ok)throw new Error(result?.reason||'Instellingen konden niet worden opgeslagen.');
+      appInfo={...appInfo,...result};settingsLastSaveError=null;GrabbrI18n.applyDocument(document,language());setSettingsSaveStatus('Opgeslagen');
+      if(!settingsHavePendingChanges()&&!$('#settingsModal').classList.contains('hidden'))syncSettingsFormFromAppInfo();
+      return result;
+    }).catch(error=>{
+      settingsLastSaveError=error;showSettingsError(error.message||'Instellingen konden niet worden opgeslagen.');setSettingsSaveStatus('Opslaan mislukt',true);
+      return {ok:false,reason:error.message};
+    }).finally(()=>{settingsSaveInFlight=Math.max(0,settingsSaveInFlight-1);if(!settingsHavePendingChanges()&&!$('#settingsModal').classList.contains('hidden'))syncSettingsFormFromAppInfo();});
+    return settingsSaveQueue;
+  }
+  function bindSettingsAutosave(){
+    const on=(id,event,patch,delay=0)=>$(id).addEventListener(event,()=>scheduleSettingsPatch(patch(),delay));
+    on('#language','change',()=>({general:{language:$('#language').value}}));
+    on('#startupEnabled','change',()=>({general:{startup:$('#startupEnabled').checked}}));
+    on('#afterCopy','change',()=>({general:{afterCopy:$('#afterCopy').value}}));
+    on('#newScreenshotInNewWindow','change',()=>({general:{newScreenshotInNewWindow:$('#newScreenshotInNewWindow').checked}}));
+    on('#hideGrabbrDuringCapture','change',()=>({general:{hideGrabbrDuringCapture:$('#hideGrabbrDuringCapture').checked}}));
+    on('#captureShadowEnabled','change',()=>({capture:{windowShadow:$('#captureShadowEnabled').checked}}));
+    on('#autoSaveEnabled','change',()=>({storage:{autoSave:$('#autoSaveEnabled').checked}}));
+    on('#filenamePattern','input',()=>({storage:{filenamePattern:$('#filenamePattern').value}}),350);
+    on('#outputFormat','change',()=>({storage:{format:$('#outputFormat').value}}));
+    on('#jpegQuality','input',()=>({storage:{jpegQuality:Number($('#jpegQuality').value)}}),180);
+    const numeric={defaultStrokeWidth:['strokeWidth','defaultStrokeValue'],defaultFontSize:['fontSize','defaultFontValue'],defaultStepSize:['stepSize','defaultStepValue'],defaultBlurRadius:['blurRadius','defaultBlurValue'],defaultPixelBlockSize:['pixelBlockSize','defaultPixelValue']};
+    for(const [id,[field,valueId]] of Object.entries(numeric))on(`#${id}`,'input',()=>({editor:{[field]:Number($(`#${valueId}`).dataset.value)}}),180);
+    on('#defaultAnnotationShadow','change',()=>({editor:{annotationShadow:$('#defaultAnnotationShadow').checked}}));
+    on('#defaultArrowStyle','change',()=>({editor:{arrowStyle:$('#defaultArrowStyle').value}}));
+    on('#defaultLinePattern','change',()=>({editor:{linePattern:$('#defaultLinePattern').value}}));
+    on('#defaultArrowheads','change',()=>({editor:{arrowheads:$('#defaultArrowheads').value}}));
+    on('#defaultConnectionStyle','change',()=>({editor:{connectionStyle:$('#defaultConnectionStyle').value}}));
+    on('#snappingEnabled','change',()=>({editor:{snapping:$('#snappingEnabled').checked}}));
+    on('#automaticUpdateCheck','change',()=>({updates:{automatic:$('#automaticUpdateCheck').checked}}));
   }
 
   function obscureProperty(type){return type==='blur'?'blurRadius':'pixelBlockSize';}
@@ -512,10 +579,10 @@
   }
 
   function syncInspectorControls(){
-    const item=currentSelectionItem,context=item||{type:engine.tool},profile=GrabbrModel.propertyProfile(context),style=engine.styleSnapshot();
+    const item=currentSelectionItem,context=item||(['arrow','line'].includes(engine.tool)?{type:'connector'}:{type:engine.tool}),profile={...GrabbrModel.propertyProfile(context),linePattern:GrabbrModel.supportsLinePattern(context),arrowheads:GrabbrModel.supportsArrowheads(context),arrowStyle:GrabbrModel.supportsArrowHead(context)},style=engine.styleSnapshot();
     $('#selectionPanel').classList.toggle('hidden',!item);
     $('#editSelectedText').classList.toggle('hidden',item?.type!=='text');
-    setPropertyControl('colorControlRow',profile.color);setPropertyControl('strokeControlRow',profile.strokeWidth);setPropertyControl('fontControlRow',profile.fontSize);setPropertyControl('stepControlRow',profile.stepSize);setPropertyControl('blurIntensityRow',profile.blurRadius);setPropertyControl('pixelIntensityRow',profile.pixelBlockSize);setPropertyControl('arrowStyleRow',profile.arrowStyle);setPropertyControl('connectionStyleRow',profile.connectionStyle);setPropertyControl('annotationShadowRow',profile.annotationShadow);
+    setPropertyControl('colorControlRow',profile.color);setPropertyControl('strokeControlRow',profile.strokeWidth);setPropertyControl('fontControlRow',profile.fontSize);setPropertyControl('stepControlRow',profile.stepSize);setPropertyControl('blurIntensityRow',profile.blurRadius);setPropertyControl('pixelIntensityRow',profile.pixelBlockSize);setPropertyControl('linePatternRow',profile.linePattern);setPropertyControl('arrowheadsRow',profile.arrowheads);setPropertyControl('arrowStyleRow',profile.arrowStyle);setPropertyControl('connectionStyleRow',profile.connectionStyle);setPropertyControl('annotationShadowRow',profile.annotationShadow);
     if(profile.color){const color=item?.color||style.color;$('#customColor').value=color;$$('[data-color]').forEach(button=>button.classList.toggle('active',button.dataset.color.toLowerCase()===color.toLowerCase()));$('#deleteColorPreset').disabled=selectedPersonalPresetIndex===null;}
     if(profile.strokeWidth)setNumericDisplay('stroke',item?.width||style.width);
     if(profile.fontSize)setNumericDisplay('font',item?.fontSize||style.fontSize);
@@ -523,6 +590,8 @@
     if(profile.blurRadius)setNumericDisplay('blur',item?.blurRadius||style.blurRadius);
     if(profile.pixelBlockSize)setNumericDisplay('pixel',item?.pixelBlockSize||style.pixelBlockSize);
     if(profile.arrowStyle)$('#arrowStyle').value=GrabbrArrowStyle.normalizeArrowStyle(item?.arrowStyle||style.arrowStyle,item?.arrowHead);
+    if(profile.linePattern)$('#linePattern').value=GrabbrConnectorStyle.normalizeLinePattern(item?.linePattern||style.linePattern);
+    if(profile.arrowheads)$('#arrowheads').value=GrabbrConnectorStyle.normalizeArrowheads(item?.arrowheads||(engine.tool==='line'?'none':style.arrowheads),item?.type);
     if(profile.connectionStyle){const connectionStyle=GrabbrConnectorGeometry.normalizeConnectionStyle(item?.connectionStyle||style.connectionStyle,'auto');$('#connectionStyle').value=connectionStyle;$('#resetAutomaticCurve').disabled=!item||connectionStyle==='auto';}
     if(profile.annotationShadow)$('#annotationShadow').checked=item?item.annotationShadow===true:style.annotationShadow===true;
     GrabbrUIComponents.syncAll(document);
@@ -633,10 +702,10 @@
     if(currentHistoryId&&item.id===currentHistoryId){showToast('Dit screenshot is al geopend; de actuele bewerkbare status blijft behouden.');return{ok:true,noOp:true};}
     const result=await window.grabbr.openHistory(item.id);if(!result?.ok)showToast(result?.reason||'Screenshot kon niet worden geopend.',true);return result;
   }
-  function applyCarouselPreference(expanded){const section=$('#recentScreenshots');section.classList.toggle('collapsed',!expanded);$('#toggleHistory').setAttribute('aria-expanded',String(expanded));$('#toggleHistory').firstChild.textContent=expanded?'▾ Recente screenshots ':'▴ Recente screenshots ';}
+  function applyCarouselPreference(expanded){const section=$('#recentScreenshots');section.classList.toggle('collapsed',!expanded);$('#toggleHistory').setAttribute('aria-expanded',String(expanded));$('#toggleHistory').firstChild.textContent=`${expanded?'▾':'▴'} ${t('recentScreenshots')} `;}
   async function toggleHistory(){const expanded=$('#recentScreenshots').classList.contains('collapsed');applyCarouselPreference(expanded);const result=await window.grabbr.updateRecentScreenshotsExpanded(expanded);if(!result?.ok)showToast('Carouselvoorkeur kon niet worden opgeslagen.',true);setTimeout(()=>fitCanvas(false),180);}
-  function formatHistoryDate(value){const date=new Date(value);return Number.isNaN(date.getTime())?'Onbekend':new Intl.DateTimeFormat('nl-NL',{dateStyle:'short',timeStyle:'short'}).format(date);}
-  function showHistoryMenu(event,item){return GrabbrHistoryMenu.openHistoryContextMenu({document,event,item,platform:appInfo.platform,viewport:{width:innerWidth,height:innerHeight},actions:{open:openHistoryItem,reveal:id=>window.grabbr.showHistory(id),copy:id=>window.grabbr.copyHistory(id),remove:async id=>{const result=await window.grabbr.deleteHistory(id);await loadHistory();return result;}},onResult:result=>{if(result?.ok===false)showToast(result.reason||'Actie kon niet worden uitgevoerd.',true);}});}
+  function formatHistoryDate(value){const date=new Date(value);return Number.isNaN(date.getTime())?t('unknown'):new Intl.DateTimeFormat(language()==='en'?'en-GB':'nl-NL',{dateStyle:'short',timeStyle:'short'}).format(date);}
+  function showHistoryMenu(event,item){return GrabbrHistoryMenu.openHistoryContextMenu({document,event,item,platform:appInfo.platform,language:language(),viewport:{width:innerWidth,height:innerHeight},actions:{open:openHistoryItem,reveal:id=>window.grabbr.showHistory(id),copy:id=>window.grabbr.copyHistory(id),remove:async id=>{const result=await window.grabbr.deleteHistory(id);await loadHistory();return result;}},onResult:result=>{if(result?.ok===false)showToast(result.reason||t('actionFailed'),true);}});}
 
   function openTextDialog(callback, initialText='') {
     textDialog.open(callback,initialText);
@@ -645,7 +714,8 @@
   function commitText(event) { return textDialog.submit(event); }
   function closeTextDialog() { textDialog.close(); }
 
-  function openSettings(section='general') {
+  function settingsHavePendingChanges(){return settingsSaveInFlight>0||Boolean(settingsSaveTimer)||Object.keys(pendingSettingsPatch).length>0;}
+  function syncSettingsFormFromAppInfo(){
     editingShortcuts = { ...appInfo.shortcuts };
     editingStorage = { ...(appInfo.storage || { autoSave: true, directory: '' }) };
     editingStartup = { ...(appInfo.startup || { openAtLogin: false, supported: true }) };
@@ -656,12 +726,26 @@
     populateStartupSettings();
     populateAnnotationSettings();
     populateGrabbrSettings();
+  }
+  function applySettingsSnapshot(settings){
+    appInfo = { ...appInfo, ...settings };
+    GrabbrI18n.applyDocument(document,language());
+    engine.configureDefaults(appInfo.editor||{});syncObscureIntensityUI();renderPersonalColorPresets();syncInspectorControls();
+    lastCaptureMode=normalizeCaptureMode(appInfo.general?.lastCaptureMode);renderCaptureSplitButton();renderCaptureMenuHotkeys();renderEmptyStateHotkeys();updateCopyButtonLabel();
+    applyCarouselPreference(appInfo.general?.recentScreenshotsExpanded===true);renderUpdateStatus();
+    if(!$('#settingsModal').classList.contains('hidden')&&!settingsHavePendingChanges())syncSettingsFormFromAppInfo();
+  }
+  function openSettings(section='general') {
+    syncSettingsFormFromAppInfo();
     $('#settingsError').classList.add('hidden');
+    setSettingsSaveStatus('Wijzigingen worden automatisch opgeslagen.');
     $('#settingsModal').classList.remove('hidden');
     showSettingsPanel(section);
   }
 
-  function closeSettings() {
+  async function closeSettings() {
+    await flushSettingsAutosave();
+    if(settingsLastSaveError)return;
     $$('.hotkey-input').forEach(input => input.classList.remove('recording'));
     if(windowMode==='settings') { window.grabbr.hideWindow(); return; }
     $('#settingsModal').classList.add('hidden');
@@ -695,6 +779,7 @@
   }
 
   function populateGrabbrSettings(){
+    $('#language').value=editingGeneral.language||'system';
     $('#hideGrabbrDuringCapture').checked=editingGeneral.hideGrabbrDuringCapture!==false;
     $('#newScreenshotInNewWindow').checked=editingGeneral.newScreenshotInNewWindow!==false;
     $('#captureShadowEnabled').checked=editingCapture.windowShadow!==false;
@@ -702,6 +787,8 @@
     $('#outputFormat').value=editingStorage.format==='jpeg'?'jpeg':'png';$('#jpegQuality').value=editingStorage.jpegQuality||90;$('#jpegQualityValue').textContent=`${$('#jpegQuality').value}%`;
     $('#defaultStrokeWidth')._showValue?.(editingEditor.strokeWidth||7);$('#defaultFontSize')._showValue?.(editingEditor.fontSize||28);$('#defaultStepSize')._showValue?.(editingEditor.stepSize||44);$('#defaultBlurRadius')._showValue?.(editingEditor.blurRadius||14);$('#defaultPixelBlockSize')._showValue?.(editingEditor.pixelBlockSize||12);$('#defaultAnnotationShadow').checked=editingEditor.annotationShadow===true;
     $('#defaultArrowStyle').value=editingEditor.arrowStyle==='classic'?'classic':'modern';
+    $('#defaultLinePattern').value=GrabbrConnectorStyle.normalizeLinePattern(editingEditor.linePattern);
+    $('#defaultArrowheads').value=GrabbrConnectorStyle.normalizeArrowheads(editingEditor.arrowheads);
     $('#defaultConnectionStyle').value=GrabbrConnectorGeometry.normalizeConnectionStyle(editingEditor.connectionStyle,'auto');
     $('#snappingEnabled').checked=editingEditor.snapping!==false;
     $('#automaticUpdateCheck').checked=appInfo.updates?.automatic!==false;
@@ -735,6 +822,7 @@
       if (!result.canceled) {
         editingStorage.directory = result.directory;
         $('#storageDirectory').value = result.directory;
+        scheduleSettingsPatch({storage:{directory:result.directory}});
       }
     } catch (error) {
       showSettingsError(error.message || 'De mapkiezer kon niet worden geopend.');
@@ -762,24 +850,12 @@
     input.dataset.accelerator = accelerator;
     input.value = formatShortcut(accelerator);
     input.blur();
+    scheduleSettingsPatch({shortcuts:{...editingShortcuts}});
   }
 
   async function saveSettings(event) {
     event.preventDefault();
-    const payload={
-      shortcuts:{...editingShortcuts},
-      general:{startup:$('#startupEnabled').checked,afterCopy:$('#afterCopy').value,hideGrabbrDuringCapture:$('#hideGrabbrDuringCapture').checked,recentScreenshotsExpanded:appInfo.general?.recentScreenshotsExpanded===true,newScreenshotInNewWindow:$('#newScreenshotInNewWindow').checked,lastCaptureMode},
-      capture:{windowShadow:$('#captureShadowEnabled').checked},
-      storage:{autoSave:$('#autoSaveEnabled').checked,directory:$('#storageDirectory').value,filenamePattern:$('#filenamePattern').value,format:$('#outputFormat').value,jpegQuality:Number($('#jpegQuality').value)},
-      editor:{strokeWidth:Number($('#defaultStrokeValue').dataset.value),fontSize:Number($('#defaultFontValue').dataset.value),stepSize:Number($('#defaultStepValue').dataset.value),blurRadius:Number($('#defaultBlurValue').dataset.value),pixelBlockSize:Number($('#defaultPixelValue').dataset.value),annotationShadow:$('#defaultAnnotationShadow').checked,arrowStyle:$('#defaultArrowStyle').value,connectionStyle:$('#defaultConnectionStyle').value,snapping:$('#snappingEnabled').checked,colorPresets:personalColorPresets()},
-      updates:{automatic:$('#automaticUpdateCheck').checked,lastCheckedAt:appInfo.updates?.lastCheckedAt||null,includePrereleases:false},
-      recent:appInfo.recent||{}
-    };
-    try{
-      const result=await window.grabbr.updateAllSettings(payload);
-      if(!result.ok){showSettingsError(result.reason||'Instellingen konden niet worden opgeslagen.');return;}
-      appInfo={...appInfo,...result};engine.configureDefaults(appInfo.editor||{});updateCopyButtonLabel();closeSettings();showToast('Instellingen opgeslagen');
-    }catch(error){showSettingsError(error.message||'Instellingen konden niet worden opgeslagen.');}
+    await closeSettings();
   }
 
   async function resetHotkeys() {
@@ -793,15 +869,15 @@
       editingShortcuts = { ...result.shortcuts };
       populateShortcutInputs();
       $('#settingsError').classList.add('hidden');
-      $('#statusText').textContent = `Klaar · gebied ${formatShortcut(appInfo.shortcuts.region)}`;
-      showToast('Standaardsneltoetsen hersteld');
+      $('#statusText').textContent = `${t('ready')} · ${ts('Gebied').toLowerCase()} ${formatShortcut(appInfo.shortcuts.region)}`;
+      showToast(t('defaultShortcutsRestored'));
     } catch (error) {
       showSettingsError(error.message || 'De standaardsneltoetsen konden niet worden hersteld.');
     }
   }
 
   function showSettingsError(message) {
-    $('#settingsError').textContent = message;
+    $('#settingsError').textContent = GrabbrI18n.translateRuntime(language(),message);
     $('#settingsError').classList.remove('hidden');
   }
 
@@ -832,7 +908,7 @@
       if (selected) {
         internalAnnotationClipboard = selected;
         pasteOffset = 16;
-        showToast('Annotatie gekopieerd');
+        showToast(t('annotationCopied'));
       } else {
         copyImage();
       }
@@ -842,7 +918,7 @@
       event.preventDefault();
       if (engine.pasteAnnotation(internalAnnotationClipboard, pasteOffset)) {
         pasteOffset = Math.min(128, pasteOffset + 16);
-        showToast('Annotatie geplakt');
+        showToast(t('annotationPasted'));
       }
       return;
     }
@@ -865,7 +941,7 @@
 
   function showToast(message, error = false) {
     const toast = $('#toast');
-    toast.textContent = message; toast.classList.remove('hidden', 'error'); toast.classList.toggle('error', error);
+    toast.textContent = GrabbrI18n.translateRuntime(language(),message); toast.classList.remove('hidden', 'error'); toast.classList.toggle('error', error);
     clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.add('hidden'), 3200);
   }
 
@@ -879,8 +955,8 @@
   function formatShortcut(value){const tokens=shortcutTokens(value);return tokens.map(token=>token.label).join(appInfo.platform==='darwin'?'':' + ');}
   function renderShortcutKeys(output,value){if(!output)return;const tokens=shortcutTokens(value);output.replaceChildren();tokens.forEach((token,index)=>{if(index>0&&appInfo.platform!=='darwin'){const separator=document.createElement('span');separator.className='shortcut-separator';separator.setAttribute('aria-hidden','true');separator.textContent='+';output.append(separator);}const key=document.createElement('span');key.className=`shortcut-key${token.modifier?' shortcut-modifier':''}`;key.textContent=token.label;output.append(key);});output.setAttribute('aria-label',formatShortcut(value));}
   function toolHelp(tool) {
-    return ({ select:'Klik op een annotatie om deze te verplaatsen', arrow:'Sleep om een pijl te tekenen', rect:'Sleep om een kader te tekenen', ellipse:'Sleep om een ellips te tekenen', line:'Sleep om een lijn te tekenen', pen:'Sleep om vrij te tekenen', text:'Klik op de screenshot om tekst toe te voegen', step:'Sleep of klik om een automatisch stapnummer te plaatsen', blur:'Sleep over informatie die je wilt vervagen', pixelate:'Sleep over informatie die je wilt pixeleren', redact:'Sleep om informatie permanent af te dekken', crop:'Sleep om een uitsnede te maken' })[tool] || 'Klaar';
+    return t(`tool_${tool}`) || t('ready');
   }
 
-  init().catch(error => { console.error(error); showToast('Grabbr kon niet volledig starten.', true); });
+  init().catch(error => { console.error(error); showToast(t('startupFailed'), true); });
 })();

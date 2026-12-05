@@ -7,6 +7,7 @@
   const I = window.GrabbrAnnotationIds;
   const A = window.GrabbrArrowStyle;
   const P = window.GrabbrPathGeometry || (typeof require === 'function' ? require('./path-geometry.js') : null);
+  const CS = window.GrabbrConnectorStyle || (typeof require === 'function' ? require('./connector-style.js') : null);
   const G = window.GrabbrConnectorGeometry || (typeof require === 'function' ? require('./connector-geometry.js') : null);
   const C = window.GrabbrConnectionModel || (typeof require === 'function' ? require('./connection-model.js') : null);
   const T = window.GrabbrAnnotationTypes || (typeof require === 'function' ? require('./annotation-types.js') : null);
@@ -43,7 +44,7 @@
       this.annotationIds = new Set();
       this.selectedIndex = -1;
       this.tool = 'select';
-      this.style = { color: '#765cff', width: 7, fontSize: 28, stepSize: 44, blurRadius: O.normalizeObscureIntensity('blur'), pixelBlockSize: O.normalizeObscureIntensity('pixelate'), annotationShadow: false, arrowStyle: 'modern', connectionStyle: 'auto' };
+      this.style = { color: '#765cff', width: 7, fontSize: 28, stepSize: 44, blurRadius: O.normalizeObscureIntensity('blur'), pixelBlockSize: O.normalizeObscureIntensity('pixelate'), annotationShadow: false, linePattern:'solid', arrowheads:'end', arrowStyle: 'modern', connectionStyle: 'auto' };
       this.snappingEnabled = true;
       this.snapPreview = null;
       this.shadow = { enabled: true };
@@ -162,6 +163,8 @@
       this.style.blurRadius=O.normalizeObscureIntensity('blur',next.blurRadius??this.style.blurRadius);
       this.style.pixelBlockSize=O.normalizeObscureIntensity('pixelate',next.pixelBlockSize??this.style.pixelBlockSize);
       if (typeof next.annotationShadow==='boolean') this.style.annotationShadow=next.annotationShadow===true;
+      this.style.linePattern=CS.normalizeLinePattern(next.linePattern??this.style.linePattern);
+      this.style.arrowheads=CS.normalizeArrowheads(next.arrowheads??this.style.arrowheads);
       this.style.arrowStyle=A.normalizeArrowStyle(next.arrowStyle,next.arrowHead);
       this.style.connectionStyle=G.normalizeConnectionStyle(next.connectionStyle,'auto');
       if (typeof next.snapping==='boolean') this.snappingEnabled=next.snapping;
@@ -204,6 +207,8 @@
       if (Number.isFinite(Number(next.blurRadius)) && item.type==='blur') { const value=O.normalizeObscureIntensity('blur',next.blurRadius);if(item.blurRadius!==value){item.blurRadius=value;changed=true;} }
       if (Number.isFinite(Number(next.pixelBlockSize)) && item.type==='pixelate') { const value=O.normalizeObscureIntensity('pixelate',next.pixelBlockSize);if(item.pixelBlockSize!==value){item.pixelBlockSize=value;changed=true;} }
       if (typeof next.annotationShadow==='boolean' && M.supportsAnnotationShadow(item)) { const enabled=next.annotationShadow===true;if(item.annotationShadow!==enabled){item.annotationShadow=enabled;changed=true;} }
+      if (CS.LINE_PATTERNS.includes(next.linePattern) && M.supportsLinePattern(item) && item.linePattern!==next.linePattern) { item.linePattern=next.linePattern;changed=true; }
+      if (CS.ARROWHEADS.includes(next.arrowheads) && M.supportsArrowheads(item) && item.arrowheads!==next.arrowheads) { item.arrowheads=next.arrowheads;changed=true; }
       if ((next.arrowStyle==='modern'||next.arrowStyle==='classic') && M.supportsArrowHead(item) && A.normalizeArrowStyle(item.arrowStyle,item.arrowHead)!==next.arrowStyle) { item.arrowStyle=next.arrowStyle; delete item.arrowHead; changed=true; }
       if (G.CONNECTION_STYLES.includes(next.connectionStyle) && M.supportsConnectionStyle(item) && G.normalizeConnectionStyle(item.connectionStyle)!==next.connectionStyle) {
         this.annotations[this.selectedIndex]=G.setConnectionStyle(item,next.connectionStyle);changed=true;
@@ -265,7 +270,7 @@
       if (scene.originalDataUrl) this.originalDataUrl=scene.originalDataUrl;
       if (scene.coordinateSpace) this.space=M.deepClone(scene.coordinateSpace);
       const normalized=I.normalizeAnnotations(scene.annotations||[],{seed:this.sceneIdSeed(scene),repairDuplicates:true});
-      const migratedAnnotations=normalized.annotations.map(item=>{const migrated={...item};if(M.supportsAnnotationShadow(migrated))migrated.annotationShadow=migrated.annotationShadow===true;else delete migrated.annotationShadow;if(migrated.type==='arrow'){migrated.arrowStyle=A.normalizeArrowStyle(migrated.arrowStyle,migrated.arrowHead);delete migrated.arrowHead;}if(migrated.type==='blur')migrated.blurRadius=O.normalizeObscureIntensity('blur',migrated.blurRadius);if(migrated.type==='pixelate')migrated.pixelBlockSize=O.normalizeObscureIntensity('pixelate',migrated.pixelBlockSize);return migrated;});
+      const migratedAnnotations=normalized.annotations.map(item=>{let migrated={...item};if(CS.isConnector(migrated))migrated=CS.normalizeConnector(migrated,{legacyDefault:'straight'});if(M.supportsAnnotationShadow(migrated))migrated.annotationShadow=migrated.annotationShadow===true;else delete migrated.annotationShadow;if(migrated.type==='blur')migrated.blurRadius=O.normalizeObscureIntensity('blur',migrated.blurRadius);if(migrated.type==='pixelate')migrated.pixelBlockSize=O.normalizeObscureIntensity('pixelate',migrated.pixelBlockSize);return migrated;});
       const connectionMigration=C.normalizeAnnotations(migratedAnnotations),nextAnnotations=connectionMigration.annotations,nextIds=normalized.ids;
       if(scene.baseDataUrl)this.baseDataUrl=scene.baseDataUrl;this.image=nextImage;this.sourceImage=nextImage;this.imageReady=Boolean(nextImage);
       this.annotations = nextAnnotations;
@@ -320,7 +325,8 @@
     handleHitRadius(){return clamp(10*this.visualScale(),8,28);}
 
     baseItem(type, p) {
-      return { id: this.newAnnotationId(), type, x1: p.x, y1: p.y, x2: p.x, y2: p.y, color: this.style.color, width: this.style.width, fontSize: this.style.fontSize, annotationShadow: M.supportsAnnotationShadow({type}) && this.style.annotationShadow===true, ...(type==='arrow'?{arrowStyle:A.normalizeArrowStyle(this.style.arrowStyle)}: {}),...(C.isConnector(type)?{connections:{start:null,end:null},connectionStyle:G.normalizeConnectionStyle(this.style.connectionStyle,'auto')}:{}),...(type==='blur'?{blurRadius:O.normalizeObscureIntensity('blur',this.style.blurRadius)}:{}),...(type==='pixelate'?{pixelBlockSize:O.normalizeObscureIntensity('pixelate',this.style.pixelBlockSize)}:{}) };
+      if(type==='arrow'||type==='line') return CS.create(type,{id:this.newAnnotationId(),x1:p.x,y1:p.y,x2:p.x,y2:p.y,color:this.style.color,width:this.style.width,fontSize:this.style.fontSize,annotationShadow:this.style.annotationShadow===true,linePattern:this.style.linePattern,arrowheads:type==='arrow'?this.style.arrowheads:'none',arrowStyle:A.normalizeArrowStyle(this.style.arrowStyle),connections:{start:null,end:null},connectionStyle:G.normalizeConnectionStyle(this.style.connectionStyle,'auto')});
+      return { id: this.newAnnotationId(), type, x1: p.x, y1: p.y, x2: p.x, y2: p.y, color: this.style.color, width: this.style.width, fontSize: this.style.fontSize, annotationShadow: M.supportsAnnotationShadow({type}) && this.style.annotationShadow===true,...(type==='blur'?{blurRadius:O.normalizeObscureIntensity('blur',this.style.blurRadius)}:{}),...(type==='pixelate'?{pixelBlockSize:O.normalizeObscureIntensity('pixelate',this.style.pixelBlockSize)}:{}) };
     }
     newAnnotationId(){return I.createUniqueId(this.annotationIds);}
     sceneIdSeed(scene={}){return `${this.name}|${scene.coordinateSpace?.logicalWidth||this.space?.logicalWidth||0}x${scene.coordinateSpace?.logicalHeight||this.space?.logicalHeight||0}`;}
@@ -635,13 +641,9 @@
           for (let i = 1; i < item.points.length; i++) ctx.lineTo(item.points[i].x + ox, item.points[i].y + oy);
           ctx.stroke();
         }
-      } else if (item.type === 'line' || item.type === 'arrow') {
+      } else if (CS.isConnector(item)) {
         const path=G.pathForConnector(item);
-        if (item.type === 'line') {
-          ctx.beginPath(); this.tracePath(ctx,path); ctx.stroke();
-        } else {
-          this.drawArrow(ctx, path, item.width || 5, A.normalizeArrowStyle(item.arrowStyle,item.arrowHead));
-        }
+        this.drawConnector(ctx,path,item);
       } else if (item.type === 'rect' || item.type === 'ellipse') {
         const r = M.normalizeRect({ x: x1, y: y1 }, { x: x2, y: y2 });
         ctx.beginPath();
@@ -725,6 +727,22 @@
 
     tracePath(ctx,path){ctx.moveTo(path.start.x,path.start.y);if(path.kind==='cubic'&&typeof ctx.bezierCurveTo==='function')ctx.bezierCurveTo(path.control1.x,path.control1.y,path.control2.x,path.control2.y,path.end.x,path.end.y);else if(path.kind==='cubic'){for(let i=1;i<=24;i++){const point=P.pointAt(path,i/24);ctx.lineTo(point.x,point.y);}}else ctx.lineTo(path.end.x,path.end.y);}
 
+    reversePath(path){return path.kind==='cubic'?P.cubicPath(path.end,path.control2,path.control1,path.start):P.linearPath(path.end.x,path.end.y,path.start.x,path.start.y);}
+
+    drawConnector(ctx,path,item){
+      if(P.pathLength(path)<1)return;
+      const width=item.width||5,pattern=CS.normalizeLinePattern(item.linePattern),heads=CS.normalizeArrowheads(item.arrowheads,item.type),style=A.normalizeArrowStyle(item.arrowStyle,item.arrowHead);
+      ctx.save();ctx.setLineDash(CS.canvasDash(pattern,width));ctx.lineCap=pattern==='dotted'?'round':'round';ctx.beginPath();this.tracePath(ctx,path);ctx.stroke();ctx.setLineDash([]);
+      if(CS.hasStartArrow(heads))this.drawArrowHead(ctx,this.reversePath(path),width,style);
+      if(CS.hasEndArrow(heads))this.drawArrowHead(ctx,path,width,style);
+      ctx.restore();
+    }
+
+    drawArrowHead(ctx,path,width,arrowStyle='modern'){
+      const geometry=A.normalizeArrowStyle(arrowStyle)==='classic'?A.classicPathGeometry(path,width):A.modernPathGeometry(path,width);
+      ctx.save();ctx.setLineDash([]);ctx.lineWidth=A.normalizeArrowStyle(arrowStyle)==='classic'?geometry.width:Math.max(3,geometry.width*1.08);ctx.lineCap=A.normalizeArrowStyle(arrowStyle)==='classic'?'butt':'round';ctx.lineJoin=A.normalizeArrowStyle(arrowStyle)==='classic'?'miter':'round';ctx.beginPath();ctx.moveTo(geometry.wing1.x,geometry.wing1.y);ctx.lineTo(geometry.x2,geometry.y2);ctx.lineTo(geometry.wing2.x,geometry.wing2.y);ctx.stroke();ctx.restore();
+    }
+
     drawArrow(ctx, path, width, arrowStyle = 'modern') {
       if (P.pathLength(path) < 1) return;
       if (A.normalizeArrowStyle(arrowStyle) === 'classic') this.drawClassicArrow(ctx,path,width);
@@ -762,7 +780,7 @@
       const b = M.annotationBounds(item), p = 7 * scale;
       const handles = this.selectionHandles(item);
       ctx.save(); ctx.setLineDash([5 * scale, 4 * scale]); ctx.lineWidth = 1.25 * scale; ctx.strokeStyle = '#8d79ff';
-      if (item.type === 'arrow' || item.type === 'line') {
+      if (CS.isConnector(item)) {
         const path=G.pathForConnector(item);
         ctx.beginPath();this.tracePath(ctx,path);ctx.stroke();
         if(path.kind==='cubic'){

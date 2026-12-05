@@ -27,3 +27,11 @@ test('writes zijn serialized en commit vervangt pending autosave met nieuwste sn
 test('flush schrijft pending autosave vóór sluiten',async()=>{
   const writes=[];const queue=new ProjectAutosaveQueue({delay:1000});queue.schedule(async()=>writes.push('pending'));await queue.close();assert.deepEqual(writes,['pending']);assert.equal(queue.schedule(async()=>{}),false);
 });
+
+test('een mislukte autosave beschadigt de queue niet en de nieuwste retry kan daarna slagen',async()=>{
+  const events=[];const queue=new ProjectAutosaveQueue({delay:1000});
+  await assert.rejects(queue.commit(async()=>{events.push('failed');throw new Error('ENOSPC');}),/ENOSPC/);
+  assert.equal(await queue.commit(async()=>{events.push('recovered');return 'saved';}),'saved');
+  await queue.flush();
+  assert.deepEqual(events,['failed','recovered']);
+});

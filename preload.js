@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('grabbr', {
   updateStorage: settings => ipcRenderer.invoke('settings:update-storage', settings),
   updateStartup: enabled => ipcRenderer.invoke('settings:update-startup', enabled),
   updateAnnotationSettings: settings => ipcRenderer.invoke('settings:update-annotation', settings),
+  updateSettingsPatch: patch => ipcRenderer.invoke('settings:update-patch', patch),
   updateAllSettings: settings => ipcRenderer.invoke('settings:update-all', settings),
   getInitialAnnotation: () => ipcRenderer.invoke('annotation:get-initial'),
   openAnnotation: payload => ipcRenderer.invoke('annotation:open', payload),

@@ -1,18 +1,23 @@
 ## Doel
 
-Beschrijf kort welk probleem deze PR oplost en wat bewust buiten scope blijft.
+Beschrijf het probleem, de oplossing en wat bewust buiten scope blijft.
+
+## Risico
+
+- [ ] Geen wijziging aan persistence, projectformaat, IPC, dependencies of releaseflow
+- [ ] Wel een wijziging; risico, rollback en tweede reviewer staan hieronder beschreven
 
 ## Validatie
 
 - [ ] Branch is `feature/*` of `fix/*` vanaf actuele `main`
-- [ ] Geen nieuwe gebruikersfunctionaliteit zonder afgesproken scope
-- [ ] Regressietests toegevoegd of de reden waarom dat niet nodig is beschreven
+- [ ] Regressietests toegevoegd of gemotiveerd waarom niet
 - [ ] `npm test` groen
 - [ ] `npm run check` groen
-- [ ] `npm run security:release` groen of bevindingen expliciet beoordeeld
-- [ ] Geen binaries, secrets of gegenereerde `release-evidence/` gecommit
-- [ ] Security-/projectformaat-/releasewijzigingen door een tweede persoon beoordeeld
+- [ ] `npm run security:release` groen
+- [ ] Geen binaries, secrets, evidence of gegenereerde buildmappen gecommit
+- [ ] Publieke documentatie bevat alleen actuele release-informatie
+- [ ] Security-/projectformaat-/persistence-/releasewijzigingen zijn door een tweede persoon beoordeeld
 
 ## Handmatige test
 
-Beschrijf de uitgevoerde macOS- en/of Windows-smoketest en relevante gebruikersinteracties.
+Beschrijf platform, OS-versie, clean-profiletest en relevante gebruikersinteracties.

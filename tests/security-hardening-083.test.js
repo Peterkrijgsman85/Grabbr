@@ -77,7 +77,7 @@ test('IPC gebruikt één vertrouwde sendergate en kanaalspecifieke payloadvalida
   assert.match(main, /createIpcRegistrar\(rawIpcRegistration/);
   assert.match(main, /ipcMain\.handle = ipcRegistrar\.handle/);
   assert.match(main, /ipcMain\.on = ipcRegistrar\.on/);
-  assert.match(main, /approvedStorageDirectories\.has\(directory\)/);
+  assert.match(main, /approvedStorageDirectories\.has\(requestedDirectory\)/);
   assert.match(main, /requestedExisting===context\.projectPath\|\|requestedExisting===historyItem\?\.projectPath/);
   assert.match(main, /approvedOutputPaths\.has\(path\.resolve\(patch\.exportPath\)\)/);
 });

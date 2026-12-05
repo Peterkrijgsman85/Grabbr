@@ -8,8 +8,7 @@ const release = fs.readFileSync(path.join(root, '.github', 'workflows', 'release
 const ci = fs.readFileSync(path.join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
 const gitignore = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
 
-const uploadManifest = `GITHUB-UPLOAD-MANIFEST-${pkg.version}.md`;
-for (const file of ['scripts/dependency-audit.js','scripts/generate-sbom.js','scripts/cleanup-validation-output.js','security/dependency-audit-review.json','tests/validation-cleanup.test.js','NATIVE-RELEASE-CHECKLIST.md',uploadManifest]) {
+for (const file of ['scripts/dependency-audit.js','scripts/generate-sbom.js','scripts/cleanup-validation-output.js','scripts/release-readiness.js','scripts/verify-release-artifacts.js','security/dependency-audit-review.json','tests/validation-cleanup.test.js','NATIVE-RELEASE-CHECKLIST.md','.github/workflows/prepare-release.yml']) {
   test(`${file} is onderdeel van de onderhoudsrelease`, () => assert.ok(fs.existsSync(path.join(root, file))));
 }
 
@@ -27,6 +26,11 @@ test('package scripts maken audit en CycloneDX-SBOM reproduceerbaar', () => {
   assert.match(release, /npm-audit-development\.json/);
   assert.match(release, /dependency-audit-summary\.json/);
   assert.match(release, /CycloneDX\.json/);
+});
+
+test('interne overdrachtsdocumenten zijn uit de publieke bron verwijderd', () => {
+  const names = fs.readdirSync(root);
+  assert.deepEqual(names.filter(name => /^(?:DEVELOPMENT-READINESS|GITHUB-UPLOAD-MANIFEST|FINAL-READINESS)-/i.test(name)), []);
 });
 
 test('gegenereerde dependency-evidence en buildmappen horen niet in GitHub', () => {

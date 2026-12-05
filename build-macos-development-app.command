@@ -60,7 +60,7 @@ printf '%s\n' \
   "GEEN Developer ID-signature en NIET genotariseerd."
 
 [ "$(/usr/bin/uname -s)" = "Darwin" ] || fail "dit dubbelklikscript werkt uitsluitend op macOS."
-command -v node >/dev/null 2>&1 || fail "Node.js ontbreekt. Installeer Node.js 22 of nieuwer."
+command -v node >/dev/null 2>&1 || fail "Node.js ontbreekt. Installeer Node.js 26 met npm 11."
 command -v npm >/dev/null 2>&1 || fail "npm ontbreekt. Installeer Node.js inclusief npm."
 command -v codesign >/dev/null 2>&1 || fail "codesign ontbreekt. Installeer de Xcode Command Line Tools."
 [ -x /usr/bin/rsync ] || fail "/usr/bin/rsync ontbreekt."
@@ -68,7 +68,9 @@ command -v codesign >/dev/null 2>&1 || fail "codesign ontbreekt. Installeer de X
 [ -x /usr/libexec/PlistBuddy ] || fail "PlistBuddy ontbreekt."
 
 NODE_MAJOR="$(node -p "Number(process.versions.node.split('.')[0])" 2>/dev/null)" || fail "Node.js-versie kon niet worden gelezen."
-[ "$NODE_MAJOR" -ge 22 ] 2>/dev/null || fail "Node.js 22 of nieuwer is vereist; gevonden: $(node --version 2>/dev/null)."
+[ "$NODE_MAJOR" = "26" ] 2>/dev/null || fail "Node.js 26 is vereist; gevonden: $(node --version 2>/dev/null)."
+NPM_MAJOR="$(npm --version | cut -d. -f1)" || fail "npm-versie kon niet worden gelezen."
+[ "$NPM_MAJOR" = "11" ] 2>/dev/null || fail "npm 11 is vereist; gevonden: $(npm --version 2>/dev/null)."
 
 for required in package.json package-lock.json electron-builder.development.js DEVELOPMENT-BUILD.txt main.js preload.js overlay-preload.js; do
   [ -s "$ROOT/$required" ] || fail "vereist bronbestand ontbreekt of is leeg: $required"
@@ -128,6 +130,7 @@ fi
 run_step "Exacte dependencies uit tijdelijke package-lock installeren" npm ci --no-audit --no-fund
 run_step "Volledige testsuite" npm test
 run_step "Statische JavaScript-controles" npm run check
+run_step "Release-readiness en repositoryhygiëne" npm run release:readiness
 run_step "Unpacked macOS development-app bouwen" ./node_modules/.bin/electron-builder --config electron-builder.development.js --mac dir --publish never
 
 BUILT_APP="$(/usr/bin/find "$STAGE/release-development" -type d -name 'Grabbr Development.app' -print -quit 2>/dev/null)"

@@ -40,7 +40,7 @@ test('persoonlijke presets kunnen worden toegevoegd gewijzigd en verwijderd',()=
 
 test('presets migreren en persisteren globaal via settings IPC, niet via een screenshotproject',()=>{
   const migrated=migrateSettings({editor:{colorPresets:['#123456','#abcdef','#ff3b5c','#123456']}});assert.deepEqual(migrated.editor.colorPresets,['#123456','#abcdef']);
-  assert.match(main,/settings:update-color-presets/);assert.match(main,/editorSettings=\{\.\.\.editorSettings,colorPresets:normalizePersonalPresets\(presets\)\}/);assert.match(preload,/updateColorPresets/);assert.match(renderer,/window\.grabbr\.updateColorPresets\(presets\)/);
+  assert.match(main,/settings:update-color-presets/);assert.match(main,/persistSettingsPatch\(\{ editor: \{ colorPresets: normalizePersonalPresets\(presets\) \} \}\)/);assert.match(preload,/updateColorPresets/);assert.match(renderer,/window\.grabbr\.updateColorPresets\(presets\)/);
   assert.doesNotMatch(fs.readFileSync(path.join(root,'src/project-format.js'),'utf8'),/colorPresets/);
 });
 

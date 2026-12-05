@@ -6,19 +6,20 @@ function displayAccelerator(platform, accelerator='') {
 function buildTrayTemplate(platform, actions, options={}) {
   if (!['darwin','win32','linux'].includes(platform)) throw new TypeError('Onbekend platform voor traymenu.');
   const shortcuts=options.shortcuts||{},icons=options.icons||{};
+  const text=typeof options.t==='function'?options.t:key=>({menu_captureWindow:'Venster vastleggen',menu_captureRegion:'Gebied vastleggen',menu_captureScreen:'Scherm vastleggen',menu_captureOcr:'OCR-tekst vastleggen',menu_openLast:'Laatste screenshot openen',menu_settings:'Instellingen',menu_helpGrabbr:'Help bij Grabbr…',menu_openGrabbr:'Grabbr openen',menu_quit:'Afsluiten'}[key]||key);
   const capture=(label,click,key,icon)=>({label,click,icon,accelerator:displayAccelerator(platform,shortcuts[key]),registerAccelerator:false});
   return [
-    capture('Venster vastleggen',actions.captureWindow,'window',icons.window),
-    capture('Gebied vastleggen',actions.captureRegion,'region',icons.region),
-    capture('Scherm vastleggen',actions.captureScreen,'screen',icons.screen),
-    capture('OCR-tekst vastleggen',actions.captureOcr,'ocr',icons.ocr),
+    capture(text('menu_captureWindow'),actions.captureWindow,'window',icons.window),
+    capture(text('menu_captureRegion'),actions.captureRegion,'region',icons.region),
+    capture(text('menu_captureScreen'),actions.captureScreen,'screen',icons.screen),
+    capture(text('menu_captureOcr'),actions.captureOcr,'ocr',icons.ocr),
     {type:'separator'},
-    {label:'Laatste screenshot openen',click:actions.openLastScreenshot},
-    {label:'Instellingen',click:actions.openSettings,icon:icons.settings},
-    {label:'Help bij Grabbr…',click:actions.openHelp},
+    {label:text('menu_openLast'),click:actions.openLastScreenshot},
+    {label:text('menu_settings'),click:actions.openSettings,icon:icons.settings},
+    {label:text('menu_helpGrabbr'),click:actions.openHelp},
     {type:'separator'},
-    {label:'Grabbr openen',click:actions.openApp,icon:icons.grabbr},
-    {label:'Afsluiten',click:actions.quit}
+    {label:text('menu_openGrabbr'),click:actions.openApp,icon:icons.grabbr},
+    {label:text('menu_quit'),click:actions.quit}
   ];
 }
 module.exports={buildTrayTemplate,displayAccelerator};

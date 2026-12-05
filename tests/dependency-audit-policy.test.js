@@ -14,10 +14,11 @@ function finding(name) {
   return review.findings.find(item => item.package === name);
 }
 
-test('production/runtime-audit blijft de harde high/critical releasegate', () => {
+test('production/runtime-audit blokkeert iedere severity', () => {
   assert.match(audit, /\['--omit=dev', '--audit-level=high'\]/);
-  assert.match(audit, /productionCounts\.high \+ productionCounts\.critical/);
-  assert.match(audit, /production\/runtime bevat high\/critical vulnerabilities/);
+  assert.match(audit, /productionBlockers = productionCounts\.total/);
+  assert.match(audit, /production\/runtime moet exact 0 kwetsbaarheden bevatten/);
+  assert.equal(review.policy.productionAnySeverity, 'block');
 });
 
 test('development high accepteert alleen een exacte tijdelijke review en critical blijft blocker', () => {

@@ -6,10 +6,10 @@ const { normalizePersonalPresets } = require('./color-presets.js');
 
 const DEFAULT_SETTINGS=Object.freeze({
   shortcuts:{...DEFAULT_SHORTCUTS},
-  general:{startup:false,afterCopy:'copy',hideGrabbrDuringCapture:true,recentScreenshotsExpanded:false,newScreenshotInNewWindow:true,lastCaptureMode:'region'},
+  general:{language:'system',startup:false,afterCopy:'copy',hideGrabbrDuringCapture:true,recentScreenshotsExpanded:false,newScreenshotInNewWindow:true,lastCaptureMode:'region'},
   capture:{windowShadow:true},
   storage:{autoSave:true,directory:null,filenamePattern:DEFAULT_FILENAME_PATTERN,format:'png',jpegQuality:90},
-  editor:{strokeWidth:7,fontSize:28,stepSize:44,blurRadius:14,pixelBlockSize:12,annotationShadow:false,arrowStyle:'modern',connectionStyle:'auto',snapping:true,colorPresets:[]},
+  editor:{strokeWidth:7,fontSize:28,stepSize:44,blurRadius:14,pixelBlockSize:12,annotationShadow:false,linePattern:'solid',arrowheads:'end',arrowStyle:'modern',connectionStyle:'auto',snapping:true,colorPresets:[]},
   updates:{automatic:true,lastCheckedAt:null,includePrereleases:false},
   recent:{lastSavedPath:null}
 });
@@ -22,6 +22,7 @@ function migrateSettings(raw={},defaultDirectory=null){
   return {
     shortcuts:validShortcuts,
     general:{
+      language:['system','nl','en'].includes(raw.general?.language)?raw.general.language:'system',
       startup:raw.general?.startup===true||legacyStartup.openAtLogin===true,
       afterCopy:['copy','close','minimize'].includes(raw.general?.afterCopy)?raw.general.afterCopy:((raw.general?.closeAfterCopy===true||legacyAnnotation.closeAfterCopy===true)?'close':'copy'),
       hideGrabbrDuringCapture:raw.general?.hideGrabbrDuringCapture!==false,
@@ -44,6 +45,8 @@ function migrateSettings(raw={},defaultDirectory=null){
       blurRadius:normalizeObscureIntensity('blur',raw.editor?.blurRadius),
       pixelBlockSize:normalizeObscureIntensity('pixelate',raw.editor?.pixelBlockSize),
       annotationShadow:raw.editor?.annotationShadow===true,
+      linePattern:['solid','dashed','dotted'].includes(raw.editor?.linePattern)?raw.editor.linePattern:'solid',
+      arrowheads:['none','start','end','both'].includes(raw.editor?.arrowheads)?raw.editor.arrowheads:'end',
       arrowStyle:['modern','classic'].includes(raw.editor?.arrowStyle)?raw.editor.arrowStyle:(raw.editor?.arrowHead==='sharp'?'classic':'modern'),
       connectionStyle:['straight','curved','auto'].includes(raw.editor?.connectionStyle)?raw.editor.connectionStyle:'auto',
       snapping:raw.editor?.snapping!==false,

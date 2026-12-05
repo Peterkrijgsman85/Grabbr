@@ -11,8 +11,8 @@ function fail(message) {
 }
 
 if (lock.lockfileVersion !== 3 || lock.name !== pkg.name || lock.version !== pkg.version) fail('rootmetadata of lockfileVersion wijkt af van package.json.');
-if (!/^npm@11\./.test(pkg.packageManager || '') || pkg.engines?.node !== '>=24 <25' || pkg.engines?.npm !== '>=11 <12') fail('de vastgelegde Node/npm-toolchain is ongeldig.');
-if (Number(process.versions.node.split('.')[0]) !== 24) fail(`Node ${process.versions.node} wijkt af van de vereiste Node 24.`);
+if (!/^npm@11\./.test(pkg.packageManager || '') || pkg.engines?.node !== '>=26 <27' || pkg.engines?.npm !== '>=11 <12') fail('de vastgelegde Node/npm-toolchain is ongeldig.');
+if (Number(process.versions.node.split('.')[0]) !== 26) fail(`Node ${process.versions.node} wijkt af van de vereiste Node 26.`);
 const npmAgent = String(process.env.npm_config_user_agent || '');
 if (npmAgent && !/^npm\/11\./.test(npmAgent)) fail(`npm user-agent wijkt af van de vereiste npm 11: ${npmAgent}`);
 const root = lock.packages?.[''];

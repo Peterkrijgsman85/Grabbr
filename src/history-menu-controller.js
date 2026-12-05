@@ -5,29 +5,29 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  function revealLabel(platform) {
-    if (platform === 'darwin') return 'Toon in Finder';
-    if (platform === 'win32') return 'Tonen in Verkenner';
-    return 'Tonen in bestandsbeheer';
+  function revealLabel(platform, language = 'nl') {
+    if (platform === 'darwin') return language === 'en' ? 'Show in Finder' : 'Toon in Finder';
+    if (platform === 'win32') return language === 'en' ? 'Show in File Explorer' : 'Tonen in Verkenner';
+    return language === 'en' ? 'Show in file manager' : 'Tonen in bestandsbeheer';
   }
 
-  function openHistoryContextMenu({ document, event, item, platform, actions, onResult = () => {}, viewport = {} } = {}) {
+  function openHistoryContextMenu({ document, event, item, platform, language = 'nl', actions, onResult = () => {}, viewport = {} } = {}) {
     if (!document || !event || !item || !actions) throw new TypeError('Ongeldige geschiedenis-menuconfiguratie.');
     document.querySelector('.history-menu')?.remove();
     const menu = document.createElement('div');
     menu.className = 'history-menu';
     menu.setAttribute('role', 'menu');
-    menu.setAttribute('aria-label', 'Acties voor recent screenshot');
+    menu.setAttribute('aria-label', language === 'en' ? 'Actions for recent screenshot' : 'Acties voor recent screenshot');
     const globalViewport = typeof globalThis === 'object' ? globalThis : {};
     const width = Number(viewport.width) || Number(globalViewport.innerWidth) || 1024;
     const height = Number(viewport.height) || Number(globalViewport.innerHeight) || 768;
     menu.style.left = `${Math.max(8, Math.min(width - 203, Number(event.clientX) || 0))}px`;
     menu.style.top = `${Math.max(8, Math.min(height - 188, Number(event.clientY) || 0))}px`;
     const definitions = [
-      ['Openen', () => actions.open(item)],
-      [revealLabel(platform), () => actions.reveal(item.id)],
-      ['Kopiëren', () => actions.copy(item.id)],
-      ['Verwijderen uit geschiedenis', () => actions.remove(item.id)]
+      [language === 'en' ? 'Open' : 'Openen', () => actions.open(item)],
+      [revealLabel(platform, language), () => actions.reveal(item.id)],
+      [language === 'en' ? 'Copy' : 'Kopiëren', () => actions.copy(item.id)],
+      [language === 'en' ? 'Remove from history' : 'Verwijderen uit geschiedenis', () => actions.remove(item.id)]
     ];
     let closed = false;
     const close = () => {

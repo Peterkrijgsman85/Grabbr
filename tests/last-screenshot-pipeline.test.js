@@ -6,7 +6,7 @@ const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
 
 test('laatste opgeslagen pad wordt persistent bijgehouden', () => {
   assert.match(main, /recent = \{ lastSavedPath: filePath \}/);
-  assert.match(main, /JSON\.stringify\(\{/);
+  assert.match(main, /JSON\.stringify\(settingsDocument\(\)\)/);
   assert.match(main, /recent/);
 });
 

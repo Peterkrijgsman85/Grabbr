@@ -1,63 +1,69 @@
-# Grabbr 0.8.3 releaseflow
+# Grabbr-releaseflow
 
-> Deze 0.8.3 development-source maakt bewust geen tag of release. Gebruik deze flow pas nadat alle fasen, lockfile- en native gates afzonderlijk zijn goedgekeurd.
+De flow is: **PR → CI → Prepare Release → native beoordeling → tag → Draft Release → publicatie**.
 
-## Handmatige GitHub-upload
+## 1. Repositorybescherming
 
-Gebruik eerst `GITHUB-UPLOAD-MANIFEST-0.8.3.md`. Upload/commit alle paden onder **Toevoegen** en **Vervangen**, verwijder expliciet ieder pad onder **Verwijderen**, en upload geen gegenereerde mappen. Een handmatig uitgepakte ZIP verwijdert oude repositorybestanden niet.
+Configureer de rulesets uit `GITHUB-BRANCH-PROTECTION.md`, inclusief de beschermde GitHub Environment `release` met een vereiste reviewer. Tags worden nooit verplaatst, verwijderd of hergebruikt.
 
-Stel geen GitHub-token in de app in. De releaseworkflow injecteert `${{ github.repository }}` alleen tijdens de native builds als updatebron.
+## 2. Pull request
 
-## Harde brongates
+- Versie, changelog en lockfile zijn consistent.
+- De volledige lockfile bevat de exacte dependencyboom.
+- De drie beschermde CI-checks zijn groen.
+- Security- en persistencewijzigingen hebben een tweede review.
+- Er staan geen binaries, secrets, evidence of buildmappen in Git.
 
-Voer op een ondersteund platform vanuit een schone bronmap uit:
+## 3. Prepare Release zonder tag
+
+Start **Actions → Prepare Release (no tag)** op `main` en vul in:
+
+- de stabiele versie;
+- de volledige commit-SHA van de actuele default-branch head;
+- uitsluitend wanneer een geldige machineleesbare tijdelijke review resteert: exact `I_ACCEPT_REVIEWED_BUILD_TOOLING_RISK`.
+
+De workflow weigert een branch- of versiemismatch, ontbrekende beschermde CI-checks, een onvolledige lockfile, verlopen/afwijkende securityreview of onverwachte publieke overdrachtsdocumenten. Daarna bouwt hij macOS arm64 en Windows x64.
+
+De echte ZIP, DMG, Portable en geïnstalleerde Setup starten met elk een nieuwe geïsoleerde gebruikersmap. Integriteit, architectuur, PE-header, codesignseal, preloadcontract, IPC, instellingen, renderer-ready, checksums, audit evidence en SBOM worden gecontroleerd. Alleen de laatste job toont **READY FOR RELEASE**. Er wordt geen tag of release gemaakt.
+
+Download de kandidaatset en rond `NATIVE-RELEASE-CHECKLIST.md` af op echte doelmachines.
+
+## 4. Tag
+
+Maak pas na goedkeuring een tag op exact de voorbereide commit:
 
 ```bash
-npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-npm run audit:fix:safe
-rm -rf node_modules
-npm ci --ignore-scripts --no-audit --no-fund
-npm test
-npm run check
-npm run security:release
+git switch main
+git pull --ff-only
+test "$(git rev-parse HEAD)" = "<bevestigde-commit-sha>"
+git tag -a v1.0.0 -m "Grabbr 1.0.0"
+git push origin v1.0.0
 ```
 
-De commit mag pas door wanneer de lockfile de volledige dependencyboom bevat, de productionaudit **0 vulnerabilities totaal** rapporteert, development critical 0 is, iedere development high door een geldige exact begrensde review wordt gedekt en de CycloneDX-SBOM geldig is. Development-moderate is report-only maar moet volledig in auditrapport, samenvatting en SBOM zichtbaar blijven. Voor `tar@7.5.24` gelden alle grenzen en de vervaldatum uit `SECURITY-REVIEW-0.8.3.md`. Gebruik op Windows de equivalente opdrachten uit `LOCAL-VALIDATION.txt`.
+De releaseworkflow accepteert alleen een stabiele `vX.Y.Z`-tag op de actuele default-branch head én vereist een succesvolle Prepare Release-run voor dezelfde SHA.
 
-## Van pull request naar Draft Release
+## 5. Draft Release
 
-1. Open vanaf `feature/*` of `fix/*` een pull request naar `main`.
-2. Laat de drie verplichte PR-checks volledig slagen en merge exact die beoordeelde commit naar `main`.
-3. Controleer dat `package.json` en de root van `package-lock.json` exact `0.8.3` bevatten.
-4. Maak de tag alleen op die stabiele commit:
+De tagworkflow herhaalt bron-, security- en native gates en maakt achter de beschermde `release`-omgeving uitsluitend een Draft Release. De exacte set bevat:
 
-   ```bash
-   git checkout main
-   git pull --ff-only
-   git tag v0.8.3
-   git push origin v0.8.3
-   ```
+- macOS arm64 ZIP en DMG;
+- Windows x64 Setup en Portable;
+- production- en development-audit;
+- dependency-auditsamenvatting;
+- CycloneDX-SBOM;
+- artifactmanifest met broncommit en workflowrun;
+- SHA-256-manifest.
 
-5. De workflow herhaalt `npm ci`, tests, checks, audit en SBOM.
-6. macOS arm64 en Windows x64 bouwen daarna de unpacked app plus distributieformats. Iedere unpacked app moet vóór artifactupload zijn packaged smoke-receipt doorstaan.
-7. Alleen als alle jobs slagen verschijnt een **Draft Release** met:
-   - `Grabbr-0.8.3-macOS-arm64.zip`
-   - `Grabbr-0.8.3-macOS-arm64.dmg`
-   - `Grabbr-0.8.3-Windows-x64-Setup.exe`
-   - `Grabbr-0.8.3-Windows-x64-Portable.exe`
-   - `Grabbr-0.8.3-npm-audit-production.json`
-   - `Grabbr-0.8.3-npm-audit-development.json`
-   - `Grabbr-0.8.3-dependency-audit-summary.json`
-   - `Grabbr-0.8.3-CycloneDX.json`
-   - `Grabbr-0.8.3-artifact-manifest.json`
-   - `Grabbr-0.8.3-SHA256SUMS.txt`
-8. Download alle artifacts en rond `NATIVE-RELEASE-CHECKLIST.md` af. Test met name:
-   - vensterhergebruik bij eerste carousel-open na cold start;
-   - directe updatedownload zonder locatievraag naar Downloads;
-   - voortgang, vrije volgnaam en SHA-256-success/mismatch;
-   - OS-login, capture, OCR, clipboard, projects, multiwindow en navigatie-/popupblokkering.
-9. Publiceer de Draft Release uitsluitend handmatig nadat alle harde en native gates met bewijs zijn afgevinkt.
+Een bestaande release wordt niet overschreven. Ontbrekende of extra artifacts, checksumverschillen, een niet-groene audit of ongeldige SBOM blokkeren.
 
-## Ondertekening
+## 6. Publiceren
 
-De huidige workflow ad-hoc signeert macOS en levert Windows unsigned. Claim geen Developer ID/notarization of Authenticode zolang de checklist daar geen echt bewijs voor bevat. Deze beperking staat los van functionele smoke-tests.
+Publiceer handmatig nadat:
+
+- de checklist volledig met bewijs is ingevuld;
+- SHA-256 lokaal opnieuw is gecontroleerd;
+- eerste start, capture, OCR, clipboard, projecten, herstel en updates op beide platforms zijn getest;
+- signingbeperkingen duidelijk in de release notes staan;
+- de resterende buildtoolingreview expliciet is geaccepteerd of verwijderd.
+
+Bij twijfel: niet publiceren. Corrigeer op `main` en begin opnieuw met een nieuwe commit; bij een al gepubliceerde fout volgt een nieuwe patchversie.

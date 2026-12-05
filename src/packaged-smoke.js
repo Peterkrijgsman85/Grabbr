@@ -1,7 +1,8 @@
 'use strict';
 
-const fs = require('node:fs/promises');
 const path = require('node:path');
+const fs = require('node:fs/promises');
+const { atomicWriteFile } = require('./atomic-file.js');
 
 function smokeRequested(env = process.env, isPackaged = false) {
   return isPackaged === true && env.GRABBR_PACKAGED_SMOKE === '1';
@@ -14,10 +15,7 @@ function smokeResultPath(env = process.env) {
 }
 
 async function writeReceipt(filePath, receipt, fsImpl = fs) {
-  await fsImpl.mkdir(path.dirname(filePath), { recursive: true });
-  const temporary = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  await fsImpl.writeFile(temporary, `${JSON.stringify(receipt, null, 2)}\n`, 'utf8');
-  await fsImpl.rename(temporary, filePath);
+  await atomicWriteFile(filePath, `${JSON.stringify(receipt, null, 2)}\n`, { fsImpl });
 }
 
 function schedulePackagedSmoke(win, options = {}) {
@@ -34,7 +32,7 @@ function schedulePackagedSmoke(win, options = {}) {
     finished = true;
     clearTimeout(timer);
     const receipt = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       ok,
       checkedAt: new Date().toISOString(),
       ...details
@@ -49,18 +47,27 @@ function schedulePackagedSmoke(win, options = {}) {
     try {
       const result = await win.webContents.executeJavaScript(`(async () => {
         const api = window.grabbr;
-        if (!api || typeof api.getAppInfo !== 'function' || typeof api.rendererReady !== 'function') {
+         const requiredApi = ['getAppInfo','rendererReady','openAnnotation','saveProject','listHistory','updateSettingsPatch','checkUpdatesNow'];
+         if (!api || typeof api.getAppInfo !== 'function' || typeof api.rendererReady !== 'function') {
           return { ok: false, reason: 'Preload API ontbreekt.' };
         }
+         const missingApi = requiredApi.filter(name => typeof api[name] !== 'function');
         const info = await api.getAppInfo();
         const handshake = await api.rendererReady();
+         const settingsSnapshot = Boolean(
+           info && info.general && info.storage && info.editor && info.capture && info.updates &&
+           typeof info.general.language === 'string' && typeof info.storage.autoSave === 'boolean'
+         );
         return {
-          ok: Boolean(info && info.version && info.runtime && info.runtime.electron),
+           ok: Boolean(info && info.version && info.runtime && info.runtime.electron && !missingApi.length && settingsSnapshot),
           version: info && info.version,
           platform: info && info.platform,
           architecture: info && info.architecture,
           electron: info && info.runtime && info.runtime.electron,
           handshake: handshake === null ? 'home-ready' : 'payload-ready',
+           missingApi,
+           requiredApiCount: requiredApi.length,
+           settingsSnapshot,
           url: location.href
         };
       })()`, true);

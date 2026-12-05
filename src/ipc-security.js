@@ -1,6 +1,7 @@
 'use strict';
 
 const { isTrustedLocalUrl } = require('./browser-window-security.js');
+const { ALLOWED_FIELDS, isRecord } = require('./settings-patch.js');
 
 const MAX_IMAGE_BYTES = 100 * 1024 * 1024;
 const MAX_GENERAL_STRING_BYTES = 1024 * 1024;
@@ -89,6 +90,17 @@ function assertSingleObject(args, channel) {
   if (args.length !== 1 || !args[0] || Array.isArray(args[0]) || typeof args[0] !== 'object') throw new TypeError(`Ongeldige IPC-payload voor ${channel}.`);
 }
 
+function validateSettingsPatch(value, channel) {
+  if (!isRecord(value)) throw new TypeError(`Ongeldige IPC-payload voor ${channel}.`);
+  for (const [section, fields] of Object.entries(value)) {
+    if (!Object.prototype.hasOwnProperty.call(ALLOWED_FIELDS, section) || !isRecord(fields)) throw new TypeError('Instellingenpatch bevat een onbekende sectie.');
+    const allowed = new Set(ALLOWED_FIELDS[section]);
+    for (const field of Object.keys(fields)) if (!allowed.has(field)) throw new TypeError('Instellingenpatch bevat een onbekend veld.');
+  }
+  validateStructuredValue(value, { maxStringBytes: 4096, maxBinaryBytes: 0 });
+  return true;
+}
+
 function validateIpcArgs(channel, args) {
   if (!Array.isArray(args)) throw new TypeError('IPC-argumenten ontbreken.');
   if (NO_ARGUMENT_CHANNELS.has(channel)) {
@@ -118,6 +130,10 @@ function validateIpcArgs(channel, args) {
   if (channel === 'settings:update-last-capture') {
     if (args.length !== 1 || !['window', 'region', 'screen', 'ocr'].includes(args[0])) throw new TypeError('Ongeldige capturemodus.');
     return true;
+  }
+  if (channel === 'settings:update-patch' || channel === 'settings:update-all') {
+    assertSingleObject(args, channel);
+    return validateSettingsPatch(args[0], channel);
   }
   if (channel === 'capture:prepare' || channel === 'capture:get-source-image') {
     assertSingleObject(args, channel);
@@ -191,5 +207,6 @@ module.exports = {
   assertTrustedIpcEvent,
   validateStructuredValue,
   validateIpcArgs,
+  validateSettingsPatch,
   createIpcRegistrar
 };

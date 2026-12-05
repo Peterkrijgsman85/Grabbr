@@ -119,6 +119,7 @@
 
   window.grabbrOverlay.onInitialize(payload => {
     displayId=payload.displayId||null;
+    if(window.GrabbrI18n){GrabbrI18n.applyDocument(document,payload.language);document.title=GrabbrI18n.translateStatic(payload.language,'Grabbr selectie');}
     const image = new Image();
     image.onload = () => { background = image; resize(); };
     image.src = payload.image;

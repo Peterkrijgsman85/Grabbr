@@ -148,7 +148,9 @@
     return Types.supportsProperty(item, 'annotationShadow');
   }
 
-  function supportsArrowHead(item) { return Types.supportsProperty(item, 'arrowStyle'); }
+  function supportsArrowHead(item) { return Connections.isConnector(item); }
+  function supportsLinePattern(item) { return Types.supportsProperty(item, 'linePattern'); }
+  function supportsArrowheads(item) { return Types.supportsProperty(item, 'arrowheads'); }
   function supportsConnectionStyle(item) { return Types.supportsProperty(item, 'connectionStyle'); }
 
   function propertyProfile(value){const profile={};for(const property of Types.PROPERTY_NAMES)profile[property]=Types.supportsProperty(value,property);return profile;}
@@ -181,5 +183,5 @@
     canRedo() { return this.index >= 0 && this.index < this.items.length - 1; }
   }
 
-  return { normalizeRect, rectContains, annotationBounds, hitTest, mapClientToDocument, resizeHandles, hitResizeHandle, resizeAnnotation, translateAnnotation, supportsStrokeWidth, supportsFontSize, supportsColor, supportsAnnotationShadow, supportsArrowHead, supportsConnectionStyle, propertyProfile, duplicateAnnotation, deepClone, History };
+  return { normalizeRect, rectContains, annotationBounds, hitTest, mapClientToDocument, resizeHandles, hitResizeHandle, resizeAnnotation, translateAnnotation, supportsStrokeWidth, supportsFontSize, supportsColor, supportsAnnotationShadow, supportsArrowHead, supportsLinePattern, supportsArrowheads, supportsConnectionStyle, propertyProfile, duplicateAnnotation, deepClone, History };
 });

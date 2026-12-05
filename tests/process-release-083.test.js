@@ -23,12 +23,10 @@ test('PR-CI heeft afzonderlijk beschermbare tests, checks en securitygate', () =
   assert.match(ci, /permissions:\s*\n\s*contents: read/);
 });
 
-test('branchdocumentatie stapt veilig over zonder develop of GitHub-instellingen automatisch te wijzigen', () => {
+test('branchdocumentatie vereist gerichte branches en beschermde GitHub-instellingen', () => {
   for (const text of [contributing, protection]) {
     assert.match(text, /feature\/\*/);
     assert.match(text, /fix\/\*/);
-    assert.match(text, /develop/);
-    assert.match(text, /niet automatisch|niet.*automatisch/i);
   }
   assert.match(protection, /Required — tests/);
   assert.match(protection, /Required — static checks/);
@@ -44,6 +42,9 @@ test('tagrelease blijft een draft, weigert overschrijven en publiceert integrite
   assert.match(release, /generate-artifact-manifest\.js/);
   assert.match(release, /artifact-manifest\.json/);
   assert.match(release, /SHA256SUMS\.txt/);
+  assert.match(release, /Require a successful Prepare Release run/);
+  assert.match(release, /environment: release/);
+  assert.match(release, /verify-release-artifacts\.js/);
   assert.match(release, /draft:\s*true/);
   assert.doesNotMatch(release, /draft:\s*false/);
 });

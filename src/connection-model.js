@@ -2,15 +2,18 @@
   const geometry = typeof module === 'object' && module.exports
     ? require('./connector-geometry.js')
     : root.GrabbrConnectorGeometry;
-  const api = factory(geometry);
+  const styles = typeof module === 'object' && module.exports
+    ? require('./connector-style.js')
+    : root.GrabbrConnectorStyle;
+  const api = factory(geometry, styles);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.GrabbrConnectionModel = api;
-})(typeof self !== 'undefined' ? self : this, function (Geometry) {
+})(typeof self !== 'undefined' ? self : this, function (Geometry, Styles) {
   'use strict';
 
   const ANCHOR_IDS = Object.freeze(['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']);
   const ENDPOINT_IDS = Object.freeze(['start', 'end']);
-  const CONNECTOR_TYPES = new Set(['arrow', 'line']);
+  const CONNECTOR_TYPES = new Set(['connector', 'arrow', 'line']);
   const STEP_TYPE = 'step';
   const ANCHOR_TARGET_TYPES = new Set(['rect', 'ellipse']);
   const ANCHOR_TARGET_GEOMETRY = Object.freeze({ rect:'box', ellipse:'ellipse' });
@@ -29,7 +32,7 @@
   const CURVE_CONTROL_KEYS = Object.freeze({ start: 'control1', end: 'control2' });
 
   function clone(value) { return JSON.parse(JSON.stringify(value)); }
-  function isConnector(value) { return CONNECTOR_TYPES.has(typeof value === 'string' ? value : value?.type); }
+  function isConnector(value) { return Styles.isConnector(value); }
   function isStep(value) { return (typeof value === 'string' ? value : value?.type) === STEP_TYPE; }
   function supportsAnchors(value) { return ANCHOR_TARGET_TYPES.has(typeof value === 'string' ? value : value?.type); }
   function validEndpoint(endpoint) { return ENDPOINT_IDS.includes(endpoint); }

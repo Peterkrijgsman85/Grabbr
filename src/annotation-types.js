@@ -6,8 +6,9 @@
   'use strict';
 
   const definitions = {
-    arrow: { toolInteraction:'drag', coordinateKind:'endpoints', hitMode:'segment', resizeMode:'endpoints', properties:['color','strokeWidth','arrowStyle','connectionStyle','annotationShadow'] },
-    line: { toolInteraction:'drag', coordinateKind:'endpoints', hitMode:'segment', resizeMode:'endpoints', properties:['color','strokeWidth','connectionStyle','annotationShadow'] },
+    connector: { toolInteraction:'drag', coordinateKind:'endpoints', hitMode:'segment', resizeMode:'endpoints', properties:['color','strokeWidth','linePattern','arrowheads','arrowStyle','connectionStyle','annotationShadow'] },
+    arrow: { toolInteraction:'drag', coordinateKind:'endpoints', hitMode:'segment', resizeMode:'endpoints', properties:['color','strokeWidth','linePattern','arrowheads','arrowStyle','connectionStyle','annotationShadow'] },
+    line: { toolInteraction:'drag', coordinateKind:'endpoints', hitMode:'segment', resizeMode:'endpoints', properties:['color','strokeWidth','linePattern','arrowheads','connectionStyle','annotationShadow'] },
     rect: { toolInteraction:'drag', coordinateKind:'endpoints', hitMode:'bounds', resizeMode:'box', properties:['color','strokeWidth','annotationShadow'] },
     ellipse: { toolInteraction:'drag', coordinateKind:'endpoints', hitMode:'bounds', resizeMode:'box', properties:['color','strokeWidth','annotationShadow'] },
     pen: { toolInteraction:'drag', coordinateKind:'points', hitMode:'bounds', resizeMode:'none', properties:['color','strokeWidth'] },
@@ -24,7 +25,7 @@
   const ANNOTATION_TYPES = Object.freeze(definitions);
   const TOOL_BEHAVIORS = Object.freeze({
     select:'selection', crop:'drag',
-    ...Object.fromEntries(Object.entries(ANNOTATION_TYPES).map(([type, definition]) => [type, definition.toolInteraction]))
+    ...Object.fromEntries(Object.entries(ANNOTATION_TYPES).filter(([type])=>type!=='connector').map(([type, definition]) => [type, definition.toolInteraction]))
   });
   const PROPERTY_NAMES = Object.freeze(['color','strokeWidth','fontSize','stepSize','blurRadius','pixelBlockSize','arrowStyle','connectionStyle','annotationShadow']);
   const DRAG_COMPLETION_TYPES = Object.freeze(['rect','arrow','line','ellipse','blur','pixelate','redact','crop']);

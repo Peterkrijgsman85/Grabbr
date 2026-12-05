@@ -2,10 +2,13 @@
   const paths = typeof module === 'object' && module.exports
     ? require('./path-geometry.js')
     : root.GrabbrPathGeometry;
-  const api = factory(paths);
+  const styles = typeof module === 'object' && module.exports
+    ? require('./connector-style.js')
+    : root.GrabbrConnectorStyle;
+  const api = factory(paths, styles);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.GrabbrConnectorGeometry = api;
-})(typeof self !== 'undefined' ? self : this, function (Paths) {
+})(typeof self !== 'undefined' ? self : this, function (Paths, Styles) {
   'use strict';
 
   const CONNECTION_STYLES = Object.freeze(['straight', 'curved', 'auto']);
@@ -16,8 +19,7 @@
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
   function isConnector(value) {
-    const type = typeof value === 'string' ? value : value?.type;
-    return type === 'arrow' || type === 'line';
+    return Styles.isConnector(value);
   }
 
   function normalizeConnectionStyle(value, fallback = 'straight') {
@@ -141,7 +143,7 @@
   }
 
   function normalizeConnector(item, options = {}) {
-    const next = clone(item);
+    const next = Styles.normalizeConnector(clone(item), options);
     if (!isConnector(next)) {
       delete next.connectionStyle;
       delete next.curve;

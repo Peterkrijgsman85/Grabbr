@@ -8,13 +8,13 @@ if errorlevel 1 (
   goto :failed
 )
 
-echo Grabbr 0.8.3 - volledige lokale lockfile- en securityvalidatie
+echo Grabbr 1.0.0 - volledige lokale lockfile- en securityvalidatie
 echo Bronmap: %CD%
 echo.
 
 where node >nul 2>&1
 if errorlevel 1 (
-  echo FAILED: Node.js is niet gevonden. Installeer Node.js 24 met npm 11.
+  echo FAILED: Node.js is niet gevonden. Installeer Node.js 26 met npm 11.
   goto :failed
 )
 where npm >nul 2>&1
@@ -33,12 +33,12 @@ call npm --version
 if errorlevel 1 goto :failed
 for /f %%V in ('node -p "process.versions.node.split('.')[0]"') do set "NODE_MAJOR=%%V"
 for /f "tokens=1 delims=." %%V in ('call npm --version') do set "NPM_MAJOR=%%V"
-if not "%NODE_MAJOR%"=="24" (
-  echo FAILED: deze source vereist Node.js 24 en npm 11.
+if not "%NODE_MAJOR%"=="26" (
+  echo FAILED: deze source vereist Node.js 26 en npm 11.
   goto :failed
 )
 if not "%NPM_MAJOR%"=="11" (
-  echo FAILED: deze source vereist Node.js 24 en npm 11.
+  echo FAILED: deze source vereist Node.js 26 en npm 11.
   goto :failed
 )
 
@@ -82,6 +82,11 @@ if errorlevel 1 goto :failed
 echo.
 echo --- Statische JavaScript-controles ---
 call npm run check
+if errorlevel 1 goto :failed
+
+echo.
+echo --- Release-readiness en repositoryhygiene ---
+call npm run release:readiness
 if errorlevel 1 goto :failed
 
 echo.

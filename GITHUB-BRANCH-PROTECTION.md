@@ -1,37 +1,31 @@
-# Aanbevolen GitHub-bescherming voor Grabbr
+# GitHub-bescherming voor Grabbr
 
-Deze instellingen worden bewust **niet** automatisch door de sourcelevering gewijzigd. Pas ze handmatig toe nadat de nieuwe workflow eenmaal op een PR heeft gedraaid, zodat GitHub de checknamen kent.
+## Branch-ruleset `main`
 
-## Ruleset voor `main`
-
-Maak een branch-ruleset voor `main` met:
-
-- pull request verplicht vóór merge;
-- minimaal één goedkeuring;
-- goedkeuring opnieuw vereisen na nieuwe commits;
-- conversaties opgelost vóór merge;
-- branch moet actueel zijn vóór merge;
-- force-pushes blokkeren;
-- branchverwijdering blokkeren;
-- vereiste statuschecks:
+- Werkbranches gebruiken `feature/*` of `fix/*`.
+- Pull request verplicht.
+- Minimaal één goedkeuring; opnieuw vereisen na nieuwe commits.
+- Conversaties opgelost en branch actueel vóór merge.
+- Force-push en branchverwijdering blokkeren.
+- Vereiste statuschecks:
   - `Required — tests`
   - `Required — static checks`
-  - `Required — security gate`;
-- geen bypass behalve een expliciet beheerdersnoodpad.
+  - `Required — security gate`
+- Geen algemene bypass; alleen een expliciet beheerdersnoodpad.
+- Merge Queue mag worden gebruikt; CI ondersteunt `merge_group`.
 
-Gebruik desgewenst GitHub Merge Queue; de workflow ondersteunt `merge_group`.
+## Tag-ruleset `v*`
 
-## Tag-ruleset voor `v*`
+- Creatie alleen door releasebeheerders.
+- Updates, verwijdering en force-updates blokkeren.
+- Een fout wordt opgelost met een nieuwe patchversie.
 
-Maak daarnaast een tag-ruleset voor patroon `v*`:
+## Environment `release`
 
-- tagcreatie alleen voor releasebeheerders;
-- updates blokkeren;
-- verwijdering blokkeren;
-- force-updates blokkeren.
+Maak een beschermde GitHub Environment met naam `release`:
 
-Tags zijn immutable. Een fout in een release wordt opgelost met een nieuwe patchversie, nooit door dezelfde tag te verplaatsen. De bestaande tag-triggered Draft Release-flow blijft leidend.
+- minimaal één vereiste reviewer;
+- deploymentbranches beperkt tot protected branches/tags;
+- alleen secrets toevoegen wanneer signing daadwerkelijk wordt ingericht.
 
-## `develop`
-
-Verwijder of wijzig `develop` niet als onderdeel van deze overstap. Controleer eerst of de branch commits bevat die niet in `main` staan. Nieuw werk gebruikt voortaan `feature/*` en `fix/*` vanaf `main`; pas daarna kan `develop` handmatig worden gearchiveerd.
+De Draft Release-job gebruikt deze environment. De workflow kan zonder de vereiste menselijke goedkeuring geen releaseobject schrijven.

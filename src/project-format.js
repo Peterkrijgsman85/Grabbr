@@ -9,8 +9,8 @@ const Secure = require('./project-format-secure.js');
 const PROJECT_FORMAT = 'grabbr-project';
 const SCHEMA_VERSION = 3;
 const SUPPORTED_SCHEMA_VERSIONS = new Set([1, 2, SCHEMA_VERSION]);
-const ALLOWED_TYPES = new Set(['arrow', 'line', 'rect', 'ellipse', 'pen', 'text', 'step', 'blur', 'pixelate', 'redact']);
-const ANNOTATION_SHADOW_TYPES = new Set(['arrow', 'line', 'rect', 'ellipse', 'text', 'step']);
+const ALLOWED_TYPES = new Set(['connector', 'arrow', 'line', 'rect', 'ellipse', 'pen', 'text', 'step', 'blur', 'pixelate', 'redact']);
+const ANNOTATION_SHADOW_TYPES = new Set(['connector', 'arrow', 'line', 'rect', 'ellipse', 'text', 'step']);
 const {
   MAX_PROJECT_BYTES,
   MAX_ENTRY_BYTES,

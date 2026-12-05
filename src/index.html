@@ -100,6 +100,8 @@
           <div id="blurIntensityRow" class="property-control"><label for="blurRadius">Vervagen-intensiteit</label><div class="range-value-row"><input id="blurRadius" type="range" min="2" max="40" value="14" /><button id="blurOutput" class="numeric-value" type="button">14 px</button><input id="blurManual" class="numeric-manual hidden" type="number" min="2" max="40" /></div></div>
           <div id="pixelIntensityRow" class="property-control"><label for="pixelBlockSize">Pixelblokgrootte</label><div class="range-value-row"><input id="pixelBlockSize" type="range" min="3" max="40" value="12" /><button id="pixelOutput" class="numeric-value" type="button">12 px</button><input id="pixelManual" class="numeric-manual hidden" type="number" min="3" max="40" /></div></div>
           <div id="arrowStyleRow" class="property-control"><label for="arrowStyle">Pijlstijl</label><select id="arrowStyle"><option value="modern">Modern</option><option value="classic">Klassiek</option></select></div>
+          <div id="linePatternRow" class="property-control"><label for="linePattern">Lijnpatroon</label><select id="linePattern"><option value="solid">Doorgetrokken</option><option value="dashed">Gestreept</option><option value="dotted">Gestippeld</option></select></div>
+          <div id="arrowheadsRow" class="property-control"><label for="arrowheads">Pijlpunten</label><select id="arrowheads"><option value="none">Geen</option><option value="start">Begin</option><option value="end">Einde</option><option value="both">Beide</option></select></div>
           <div id="connectionStyleRow" class="property-control connector-style-control"><label for="connectionStyle">Verbinding</label><select id="connectionStyle"><option value="straight">Recht</option><option value="curved">Gebogen</option><option value="auto">Automatisch</option></select><button id="resetAutomaticCurve" type="button" title="Automatische curve opnieuw berekenen">Automatisch herstellen</button><small>Versleep bij Gebogen de twee rustige grab points. Een automatisch punt verslepen maakt de curve handmatig.</small></div>
           <label id="annotationShadowRow" class="property-control check-row hidden"><input id="annotationShadow" type="checkbox" /> Schaduw</label>
         </section>
@@ -148,6 +150,8 @@
       </div>
        <div class="settings-layout"><nav class="settings-nav" aria-label="Instellingensecties"><button type="button" class="active" data-settings-target="general">Algemeen</button><button type="button" data-settings-target="capture">Vastleggen</button><button type="button" data-settings-target="shortcuts">Sneltoetsen</button><button type="button" data-settings-target="editor">Editor</button><button type="button" data-settings-target="about">Over</button><button type="button" data-settings-target="help">Help</button></nav><div class="settings-content">
         <section class="settings-panel active" data-settings-panel="general"><h3>Algemeen</h3>
+        <label for="language">Taal</label><select id="language"><option value="system">🖥️ Systeem</option><option value="nl">🇳🇱 Nederlands</option><option value="en">🇬🇧 English</option></select>
+        <small>Gebruik Systeem om de taal van macOS of Windows te volgen. Andere systeem­talen vallen terug op English.</small>
         <label class="storage-toggle startup-toggle"><input id="startupEnabled" type="checkbox" /><span><strong>Start met besturingssysteem</strong><small>Start Grabbr na inloggen geminimaliseerd op Windows of op de achtergrond op macOS.</small></span></label>
         <label for="afterCopy">Na kopiëren</label><select id="afterCopy"><option value="copy">Alleen kopiëren</option><option value="close">Kopiëren en sluiten</option><option value="minimize">Kopiëren en minimaliseren</option></select>
         <label class="storage-toggle"><input id="newScreenshotInNewWindow" type="checkbox" checked /><span><strong>Nieuwe screenshot in nieuw venster openen</strong><small>Uitgeschakeld hergebruikt Grabbr waar mogelijk het actieve annotatievenster nadat projectautosave is voltooid.</small></span></label>
@@ -187,6 +191,8 @@
         <label for="defaultBlurRadius">Standaard vervagen-intensiteit</label><div class="range-value-row"><input id="defaultBlurRadius" type="range" min="2" max="40" /><button id="defaultBlurValue" type="button" class="numeric-value"></button><input id="defaultBlurManual" class="numeric-manual hidden" type="number" min="2" max="40" /></div>
         <label for="defaultPixelBlockSize">Standaard pixelblokgrootte</label><div class="range-value-row"><input id="defaultPixelBlockSize" type="range" min="3" max="40" /><button id="defaultPixelValue" type="button" class="numeric-value"></button><input id="defaultPixelManual" class="numeric-manual hidden" type="number" min="3" max="40" /></div>
         <label for="defaultArrowStyle">Standaard pijlstijl</label><select id="defaultArrowStyle"><option value="modern">Modern</option><option value="classic">Klassiek</option></select>
+        <label for="defaultLinePattern">Standaard lijnpatroon</label><select id="defaultLinePattern"><option value="solid">Doorgetrokken</option><option value="dashed">Gestreept</option><option value="dotted">Gestippeld</option></select>
+        <label for="defaultArrowheads">Standaard pijlpunten</label><select id="defaultArrowheads"><option value="none">Geen</option><option value="start">Begin</option><option value="end">Einde</option><option value="both">Beide</option></select>
         <label for="defaultConnectionStyle">Standaard verbinding</label><select id="defaultConnectionStyle"><option value="straight">Recht</option><option value="curved">Gebogen</option><option value="auto">Automatisch</option></select>
         <label class="storage-toggle"><input id="defaultAnnotationShadow" type="checkbox" /><span><strong>Standaard annotatieschaduw</strong><small>Voor pijl, lijn, kader, ellips, tekst en stapnummer.</small></span></label>
          <label class="storage-toggle"><input id="snappingEnabled" type="checkbox" checked /><span><strong>Magnetisch vastklikken</strong><small>Laat pijl- en lijneindpunten én het middelpunt van stappen vastklikken aan kader- en ellipsankers. Houd Option (macOS) of Alt (Windows) ingedrukt om tijdelijk uit te schakelen.</small></span></label>
@@ -197,7 +203,7 @@
           <div class="update-settings"><label class="storage-toggle"><input id="automaticUpdateCheck" type="checkbox" checked /><span><strong>Automatisch controleren op updates</strong><small>Controleer bij opstarten en daarna maximaal eenmaal per 24 uur.</small></span></label><div class="update-row"><span>Huidige versie: <strong id="currentVersion"></strong></span><button id="checkUpdatesNow" type="button">Nu controleren</button></div><div id="updateStatus" class="update-status">Nog niet gecontroleerd.</div><div id="updateDownloadStatus" class="update-status hidden"></div><progress id="updateDownloadProgress" class="update-download-progress hidden" max="100" aria-label="Voortgang update downloaden"></progress><div class="about-actions"><button id="downloadUpdate" type="button" class="primary hidden">Download voor dit platform</button><button id="downloadPortable" type="button" class="hidden">Download Portable</button><button id="viewRelease" type="button" class="hidden">Bekijk release</button><button id="showDownloadedUpdate" type="button" class="hidden">Toon in Finder/Verkenner</button><button id="openDownloadedUpdate" type="button" class="hidden">Open bestand</button><button id="viewGitHub" type="button" class="hidden">GitHub</button></div><p class="setting-note">Updatebestanden worden zonder extra vraag in de standaardmap Downloads bewaard. Een bestaande download wordt niet overschreven.</p><p id="macDownloadNote" class="setting-note hidden">Deze developmentbuild kan unsigned/ad-hoc zijn. Een gedownloade macOS-build kan Gatekeeper-bevestiging vereisen.</p></div>
         </section>
         <section class="settings-panel settings-help-panel" data-settings-panel="help" aria-labelledby="settingsHelpTitle">
-          <div class="settings-help-heading"><img src="../assets/icon.svg" alt="" /><div><h3 id="settingsHelpTitle">Help bij Grabbr</h3><p>Praktische handleiding voor Grabbr 0.8.3 — volledig lokaal en zonder externe links.</p></div></div>
+          <div class="settings-help-heading"><img src="../assets/icon.svg" alt="" /><div><h3 id="settingsHelpTitle">Help bij Grabbr</h3><p>Praktische handleiding voor Grabbr — volledig lokaal en zonder externe links.</p></div></div>
           <nav class="settings-help-index" aria-label="Onderwerpen in Help">
             <a href="#help-guide-start">Starten</a><a href="#help-guide-ocr">OCR</a><a href="#help-guide-tools">Gereedschap</a><a href="#help-guide-snapping">Snapping</a><a href="#help-guide-curves">Verbindingen</a><a href="#help-guide-history">Geschiedenis</a><a href="#help-guide-settings">Instellingen</a><a href="#help-guide-troubleshooting">Problemen oplossen</a>
           </nav>
@@ -220,10 +226,10 @@
               <h4>3. Annotatietools</h4>
               <div class="help-tool-grid">
                 <div><strong>Selecteer</strong><span>Klik een object om het te verplaatsen, schalen, verwijderen of achteraf via Stijl aan te passen.</span></div>
-                <div><strong>Pijl</strong><span>Sleep van begin naar eind. Eindpunten kunnen aan kader- en ellipsankers vastklikken.</span></div>
+                <div><strong>Pijl</strong><span>Snelle connectorpreset met standaard een pijlpunt aan het einde. Alle connectorstijlen blijven achteraf instelbaar.</span></div>
                 <div><strong>Kader</strong><span>Sleep een afgeronde rechthoek. Een kader levert acht ankers voor pijlen, lijnen en stappen.</span></div>
                 <div><strong>Ellips</strong><span>Sleep een ovaal of cirkel. De acht ankers liggen op de werkelijke ellipsomtrek.</span></div>
-                <div><strong>Lijn</strong><span>Sleep een lijn zonder pijlpunt. Snapping en verbindingen werken hetzelfde als bij een pijl.</span></div>
+                <div><strong>Lijn</strong><span>Snelle connectorpreset zonder pijlpunten. Snapping, curves en alle overige stijlen werken hetzelfde als bij een pijl.</span></div>
                 <div><strong>Pen</strong><span>Teken vrij met ingedrukte muisknop of pointer. Kleur en lijndikte volgen de actuele stijl.</span></div>
                 <div><strong>Tekst</strong><span>Klik en typ. Dubbelklik bestaande tekst met Selecteer om de inhoud te wijzigen.</span></div>
                 <div><strong>Stap</strong><span>Klik of sleep voor automatisch oplopende nummers. Het badge-middelpunt kan exact op een anker vastklikken.</span></div>
@@ -256,7 +262,8 @@
             </section>
 
             <section id="help-guide-arrows">
-              <h4>7. Pijlstijlen</h4>
+              <h4>7. Connectorstijlen</h4>
+              <p>Kies Doorgetrokken, Gestreept of Gestippeld en plaats pijlpunten op Geen, Begin, Einde of Beide. De toolbaracties Pijl en Lijn zijn alleen snelle startpresets; na selectie kun je iedere combinatie instellen.</p>
               <p><strong>Modern</strong> gebruikt de afgeronde Grabbr-pijlpunt. <strong>Klassiek</strong> gebruikt een traditionelere scherpe vorm. Kies de standaard onder Instellingen → Editor of wijzig een geselecteerde pijl via Stijl.</p>
               <p>Beide stijlen volgen dezelfde rechte of Bézier-geometrie; bij een curve volgt de pijlpunt de werkelijke eindtangent. Lijnkleur, dikte, schaduw, Undo/Redo, copy/paste en projectopslag blijven voor beide stijlen gelijk.</p>
             </section>
@@ -306,18 +313,20 @@
       <div class="settings-actions">
         <button type="button" id="resetHotkeys">Herstel standaard</button>
         <span></span>
-        <button type="button" id="cancelSettings">Annuleer</button>
-        <button type="submit" class="primary">Opslaan</button>
+        <span id="settingsSaveStatus" class="settings-save-status" role="status" aria-live="polite">Wijzigingen worden automatisch opgeslagen.</span>
+        <button type="button" id="cancelSettings" class="primary">Sluiten</button>
       </div>
     </form>
   </div>
 
   <div id="toast" class="toast hidden"></div>
 
+  <script src="i18n.js"></script>
   <script src="coordinate-space.js"></script>
   <script src="annotation-ids.js"></script>
   <script src="annotation-types.js"></script>
   <script src="path-geometry.js"></script>
+  <script src="connector-style.js"></script>
   <script src="connector-geometry.js"></script>
   <script src="connection-model.js"></script>
   <script src="model.js"></script>

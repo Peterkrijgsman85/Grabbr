@@ -19,6 +19,7 @@ const { loadRecentScreenshot } = require('./src/recent-screenshot.js');
 const { WindowLifecyclePolicy } = require('./src/window-lifecycle.js');
 const { OPEN_INTENTS, normalizeOpenIntent, shouldResetToHome } = require('./src/open-intent.js');
 const { migrateSettings } = require('./src/settings-schema.js');
+const { mergeSettingsPatch } = require('./src/settings-patch.js');
 const { normalizePersonalPresets } = require('./src/color-presets.js');
 const { filenameFromPattern, filenameForAttempt } = require('./src/filename-pattern.js');
 const { isCheckDue, normalizeRepository, isSafeReleaseUrl, isSafeRepositoryUrl } = require('./src/update-check.js');
@@ -42,11 +43,20 @@ const { resolveAppIdentity, isolatedUserDataPath, defaultPicturesPath } = requir
 const { installBrowserWindowSecurity, installSessionSecurity } = require('./src/browser-window-security.js');
 const { createIpcRegistrar } = require('./src/ipc-security.js');
 const { schedulePackagedSmoke } = require('./src/packaged-smoke.js');
+const { RecoveryBudget, RuntimeIncidentStore, StartupSentinel, rendererRecoveryPlan } = require('./src/runtime-health.js');
+const { atomicWriteFile } = require('./src/atomic-file.js');
+const { findProjectWindow, focusProjectWindow } = require('./src/project-session.js');
+const I18n = require('./src/i18n.js');
 
 const appIdentity = resolveAppIdentity(packageMetadata);
 app.setName(appIdentity.name);
+const smokeUserDataPath = process.env.GRABBR_SMOKE_USER_DATA;
+if (app.isPackaged && process.env.GRABBR_PACKAGED_SMOKE === '1' && smokeUserDataPath) {
+  if (!path.isAbsolute(smokeUserDataPath)) throw new Error('GRABBR_SMOKE_USER_DATA moet een absoluut pad zijn.');
+  app.setPath('userData', path.resolve(smokeUserDataPath));
+}
 const developmentUserDataPath = isolatedUserDataPath(app.getPath('appData'), appIdentity);
-if (developmentUserDataPath) app.setPath('userData', developmentUserDataPath);
+if (!smokeUserDataPath && developmentUserDataPath) app.setPath('userData', developmentUserDataPath);
 if (process.platform === 'win32') app.setAppUserModelId(appIdentity.appId);
 
 const electronClipboard = electron.clipboard;
@@ -62,9 +72,9 @@ let shortcutStatus = {};
 let storage = { autoSave: true, directory: null };
 let startup = { openAtLogin: false };
 let annotation = { ...DEFAULT_ANNOTATION_SETTINGS };
-let general = { hideGrabbrDuringCapture: true, recentScreenshotsExpanded: false, newScreenshotInNewWindow: true, lastCaptureMode: 'region' };
+let general = { language:'system', hideGrabbrDuringCapture: true, recentScreenshotsExpanded: false, newScreenshotInNewWindow: true, lastCaptureMode: 'region' };
 let captureSettings = { windowShadow: true };
-let editorSettings = { strokeWidth: 7, fontSize: 28, stepSize: 44, blurRadius: 14, pixelBlockSize: 12, annotationShadow: false, arrowStyle: 'modern', connectionStyle: 'auto', snapping: true, colorPresets: [] };
+let editorSettings = { strokeWidth: 7, fontSize: 28, stepSize: 44, blurRadius: 14, pixelBlockSize: 12, annotationShadow: false, linePattern:'solid', arrowheads:'end', arrowStyle: 'modern', connectionStyle: 'auto', snapping: true, colorPresets: [] };
 let recent = { lastSavedPath: null };
 let updates = { automatic: true, lastCheckedAt: null, includePrereleases: false };
 let updateStatus = { state: 'idle', message: 'Nog niet gecontroleerd.' };
@@ -92,6 +102,35 @@ const approvedStorageDirectories = new Set();
 const approvedOutputPaths = new Set();
 let quitFlushInProgress = false;
 let quitFlushComplete = false;
+let settingsRevision = 0;
+let settingsWriteQueue = Promise.resolve();
+let settingsMutationQueue = Promise.resolve();
+const runtimeDirectory = path.join(app.getPath('userData'), 'runtime');
+const runtimeIncidentStore = new RuntimeIncidentStore(path.join(runtimeDirectory, 'incidents.jsonl'));
+const runtimeSentinel = new StartupSentinel(path.join(runtimeDirectory, 'session-state.json'));
+const rendererRecoveryBudget = new RecoveryBudget({ maximum:2, windowMs:60000 });
+
+function reportRuntimeIncident(type, details = {}) {
+  try {
+    return runtimeIncidentStore.append(type, {
+      version:packageMetadata.version,
+      platform:process.platform,
+      architecture:process.arch,
+      ...details
+    });
+  } catch (error) {
+    console.error(`Runtime-incident kon niet worden vastgelegd: ${error.message}`);
+    return null;
+  }
+}
+
+process.on('uncaughtExceptionMonitor', error => {
+  reportRuntimeIncident('main-process-uncaught-exception', { name:error?.name, message:error?.message, stack:error?.stack });
+});
+process.on('unhandledRejection', reason => {
+  reportRuntimeIncident('main-process-unhandled-rejection', { name:reason?.name, message:reason?.message || String(reason), stack:reason?.stack });
+  console.error('Onbehandelde Grabbr Promise-rejection:', reason);
+});
 
 function settingsPath() { return path.join(app.getPath('userData'), 'settings.json'); }
 
@@ -115,20 +154,33 @@ async function loadSettings() {
     storage = { autoSave: true, directory: defaultDirectory };
     startup = { openAtLogin: false };
     annotation = { ...DEFAULT_ANNOTATION_SETTINGS };
-    general={startup:false,afterCopy:'copy',hideGrabbrDuringCapture:true,recentScreenshotsExpanded:false,newScreenshotInNewWindow:true,lastCaptureMode:'region'}; captureSettings={windowShadow:true}; editorSettings={strokeWidth:7,fontSize:28,stepSize:44,blurRadius:14,pixelBlockSize:12,annotationShadow:false,arrowStyle:'modern',connectionStyle:'auto',snapping:true,colorPresets:[]}; updates={automatic:true,lastCheckedAt:null,includePrereleases:false};
+    general={language:'system',startup:false,afterCopy:'copy',hideGrabbrDuringCapture:true,recentScreenshotsExpanded:false,newScreenshotInNewWindow:true,lastCaptureMode:'region'}; captureSettings={windowShadow:true}; editorSettings={strokeWidth:7,fontSize:28,stepSize:44,blurRadius:14,pixelBlockSize:12,annotationShadow:false,linePattern:'solid',arrowheads:'end',arrowStyle:'modern',connectionStyle:'auto',snapping:true,colorPresets:[]}; updates={automatic:true,lastCheckedAt:null,includePrereleases:false};
     recent = { lastSavedPath: null };
   }
   await fs.mkdir(storage.directory, { recursive: true }).catch(() => {});
   approvedStorageDirectories.add(path.resolve(storage.directory));
 }
 
-async function saveSettings() {
-  await fs.mkdir(path.dirname(settingsPath()), { recursive: true });
-  await fs.writeFile(settingsPath(), JSON.stringify({
+function settingsDocument() {
+  return {
     shortcuts,
-    general:{startup:startup.openAtLogin,afterCopy:annotation.afterCopy,hideGrabbrDuringCapture:general.hideGrabbrDuringCapture,recentScreenshotsExpanded:general.recentScreenshotsExpanded===true,newScreenshotInNewWindow:general.newScreenshotInNewWindow!==false,lastCaptureMode:general.lastCaptureMode||'region'},
+    general:{language:I18n.normalizeLanguagePreference(general.language),startup:startup.openAtLogin,afterCopy:annotation.afterCopy,hideGrabbrDuringCapture:general.hideGrabbrDuringCapture,recentScreenshotsExpanded:general.recentScreenshotsExpanded===true,newScreenshotInNewWindow:general.newScreenshotInNewWindow!==false,lastCaptureMode:general.lastCaptureMode||'region'},
     capture:captureSettings, storage, editor:editorSettings, updates, recent
-  }, null, 2), 'utf8');
+  };
+}
+
+function enqueueSettingsWrite(document) {
+  const run = settingsWriteQueue.then(async () => {
+    const target = settingsPath();
+    await atomicWriteFile(target, `${JSON.stringify(document, null, 2)}\n`);
+  });
+  settingsWriteQueue = run.catch(() => {});
+  return run;
+}
+
+async function saveSettings() {
+  const snapshot = JSON.parse(JSON.stringify(settingsDocument()));
+  await enqueueSettingsWrite(snapshot);
 }
 
 async function recordLastSavedPath(filePath) {
@@ -140,19 +192,30 @@ async function recordLastSavedPath(filePath) {
 }
 
 function settingsSnapshot() {
+  const resolvedLanguage = effectiveLanguage();
   return {
     shortcuts: { ...shortcuts },
     shortcutStatus: { ...shortcutStatus },
     storage: { ...storage },
     startup: nativeStartupState(),
     annotation: { ...annotation }
-    ,general:{...general},capture:{...captureSettings},editor:{...editorSettings},updates:{...updates},updateStatus:{...updateStatus},githubRepository,recent:{...recent}
+    ,general:{...general,resolvedLanguage},capture:{...captureSettings},editor:{...editorSettings},updates:{...updates},updateStatus:{...updateStatus},githubRepository,recent:{...recent},settingsRevision
   };
 }
 
+function preferredSystemLanguages() {
+  const preferred = app.getPreferredSystemLanguages?.();
+  if (Array.isArray(preferred) && preferred.length) return preferred;
+  const locale = app.getLocale?.();
+  return locale ? [locale] : [];
+}
+function effectiveLanguage() { return I18n.resolveLanguage(general.language, preferredSystemLanguages()); }
+function tr(key, variables) { return I18n.t(effectiveLanguage(), key, variables); }
+function localizedMessage(message) { return I18n.translateRuntime(effectiveLanguage(), message); }
+
 function broadcastSettings() {
   const snapshot = settingsSnapshot();
-  for (const win of new Set([mainWindow, ...annotationWindows.values()])) {
+  for (const win of new Set([mainWindow, settingsWindow, ...annotationWindows.values()])) {
     if (win && !win.isDestroyed()) win.webContents.send('settings:updated', snapshot);
   }
 }
@@ -298,12 +361,56 @@ function secureLocalWindow(win) {
   });
 }
 
+function attachWindowReliability(win, kind, options = {}) {
+  if (!win?.webContents) return win;
+  const webContentsId = win.webContents.id;
+  let unresponsiveAt = null;
+  win.webContents.on('unresponsive', () => {
+    unresponsiveAt = new Date().toISOString();
+    reportRuntimeIncident('renderer-unresponsive', { kind, webContentsId, unresponsiveAt });
+  });
+  win.webContents.on('responsive', () => {
+    if (unresponsiveAt) reportRuntimeIncident('renderer-responsive', { kind, webContentsId, unresponsiveAt });
+    unresponsiveAt = null;
+  });
+  win.webContents.on('render-process-gone', (_event, details = {}) => {
+    const plan = rendererRecoveryPlan(kind, details);
+    const snapshot = typeof options.snapshot === 'function' ? options.snapshot() : null;
+    const allowed = plan.recoverable && !app.isQuitting && rendererRecoveryBudget.allow(kind);
+    reportRuntimeIncident('renderer-process-gone', {
+      kind,
+      webContentsId,
+      reason:plan.reason,
+      exitCode:details.exitCode,
+      strategy:plan.strategy,
+      recoveryAllowed:allowed,
+      hasProject:Boolean(snapshot?.projectPath)
+    });
+    if (!allowed || typeof options.recover !== 'function') return;
+    setTimeout(async () => {
+      if (app.isQuitting) return;
+      try {
+        if (!win.isDestroyed()) win.destroy();
+        await options.recover(snapshot, plan);
+        reportRuntimeIncident('renderer-recovery-complete', { kind, strategy:plan.strategy, hasProject:Boolean(snapshot?.projectPath) });
+      } catch (error) {
+        reportRuntimeIncident('renderer-recovery-failed', { kind, strategy:plan.strategy, message:error.message });
+        console.error(`Grabbr ${kind}-venster kon niet worden hersteld:`, error);
+      }
+    }, 150).unref?.();
+  });
+  return win;
+}
+
 function createWindow({ startHidden = false } = {}) {
   const win = new BrowserWindow(windowOptions('Grabbr'));
   const windowId = win.id;
   const captureActionId = win.webContents.id;
   mainWindow = win;
   secureLocalWindow(win);
+  attachWindowReliability(win, 'home', {
+    recover:async () => { const recovered=createWindow({startHidden:false});recovered.show();recovered.focus(); }
+  });
   schedulePackagedSmoke(win,{isPackaged:app.isPackaged,exit:code=>app.exit(code)});
   win.loadFile(path.join(__dirname, 'src', 'index.html'), { query: { mode: 'home' } });
   win.setContentProtection(general.hideGrabbrDuringCapture);
@@ -359,6 +466,14 @@ function createAnnotationWindow(payload) {
   annotationWindows.add(win);
   annotationPayloads.set(webContentsId, normalized);
   secureLocalWindow(win);
+  attachWindowReliability(win, 'annotation', {
+    snapshot:()=>annotationPayloads.get(webContentsId) || normalized,
+    recover:async snapshot=>{
+      if(snapshot?.projectPath){const result=await openProjectFile(snapshot.projectPath);if(result?.ok)return;}
+      if(snapshot)createAnnotationWindow({...snapshot,skipAutoSave:true,historyMode:'none'});
+      else createWindow({startHidden:false});
+    }
+  });
   win.setContentProtection(general.hideGrabbrDuringCapture);
   win.loadFile(path.join(__dirname, 'src', 'index.html'), { query: { mode: 'annotation' } });
   win.once('ready-to-show', () => { win.show(); win.focus(); });
@@ -539,7 +654,7 @@ async function electronNotification(success, title, message) {
 }
 
 async function notifyOcrResult(success, message) {
-  const title = success ? 'Grabbr — tekst gekopieerd' : 'Grabbr — OCR';
+  const title = success ? tr('notification_textCopied') : tr('notification_ocr');
   const failures = [];
   if(app.isPackaged){
     try {
@@ -608,6 +723,9 @@ function openSettingsWindow(section='general'){
   settingsWindow=new BrowserWindow({...windowOptions('Grabbr — Instellingen'),...bounds,useContentSize:true});
   const settingsWebContentsId=settingsWindow.webContents.id;
   secureLocalWindow(settingsWindow);
+  attachWindowReliability(settingsWindow, selectedSection==='help'?'help':'settings', {
+    recover:async()=>{openSettingsWindow(selectedSection);}
+  });
   settingsWindow.setContentProtection(general.hideGrabbrDuringCapture);
   settingsWindow.loadFile(path.join(__dirname,'src','index.html'),{query:{mode:'settings',section:selectedSection}});
   settingsWindow.once('ready-to-show',()=>{settingsWindow.show();settingsWindow.focus();settingsWindow.webContents.send('settings:open',{section:selectedSection});});
@@ -629,7 +747,7 @@ function installApplicationMenu(){
     openHelp:()=>openHelpWindow(),
     quit:()=>{app.isQuitting=true;app.quit();},
     settingsIcon:menuIcons.settings
-  });
+  },{t:key=>tr(key)});
 }
 function refreshTrayMenu(){
   if(!tray)return;
@@ -643,7 +761,7 @@ function refreshTrayMenu(){
     openHelp:()=>openHelpWindow(),
     openApp: () => { openGrabbrHome({source:'tray'}).catch(error=>console.error('Grabbr openen mislukt:',error)); },
     quit: () => { app.isQuitting = true; app.quit(); }
-  },{shortcuts,icons:trayMenuIcons()})));
+  },{shortcuts,icons:trayMenuIcons(),t:key=>tr(key)})));
 }
 
 function applyCaptureVisibilityProtection() {
@@ -651,7 +769,7 @@ function applyCaptureVisibilityProtection() {
 }
 
 async function showLastScreenshotMessage(message) {
-  const options = { type: 'info', title: 'Grabbr', message, buttons: ['OK'], defaultId: 0 };
+  const options = { type: 'info', title: 'Grabbr', message:localizedMessage(message), buttons: ['OK'], defaultId: 0 };
   if (mainWindow && !mainWindow.isDestroyed()) await dialog.showMessageBox(mainWindow, options);
   else await dialog.showMessageBox(options);
 }
@@ -743,10 +861,13 @@ async function beginRegionCapture(requester = activeGrabbrWindow(), action = 'ca
     overlayWindow.setAlwaysOnTop(true, 'screen-saver');
     overlayWindow.setContentProtection(true);
     if (isMac) overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    attachWindowReliability(overlayWindow, 'overlay', {
+      recover:async()=>{closeAllOverlays();restoreRegionRequester();notifyCaptureError(new Error('De gebiedsselectie is na een runtimefout veilig geannuleerd. Start de selectie opnieuw.'));}
+    });
     overlayWindow.loadFile(path.join(__dirname, 'src', 'overlay.html'));
     overlayWindow.webContents.once('did-finish-load', () => {
       if(overlayWindow.isDestroyed())return;
-      overlayWindow.webContents.send('region:initialize', { image: plan.source.thumbnail.toDataURL(),displayId:plan.displayId,scaleFactor:plan.scaleFactor });
+       overlayWindow.webContents.send('region:initialize', { image: plan.source.thumbnail.toDataURL(),displayId:plan.displayId,scaleFactor:plan.scaleFactor,language:effectiveLanguage() });
       overlayWindow.show();
       const cursorDisplay=screen.getDisplayNearestPoint(screen.getCursorScreenPoint());if(String(cursorDisplay.id)===plan.displayId)overlayWindow.focus();
     });
@@ -763,6 +884,8 @@ function closeOverlay(){ closeAllOverlays(); }
 async function openProjectFile(filePath, options = {}) {
   try {
     const resolved=path.resolve(filePath);if(path.extname(resolved).toLowerCase()!=='.grabbr')throw new Error('Kies een .grabbr-projectbestand.');
+    const existingWindow=findProjectWindow(annotationWindows,annotationPayloads,resolved);
+    if(existingWindow){focusProjectWindow(existingWindow);return{ok:true,filePath:resolved,reused:true,windowId:existingWindow.id};}
     const fileInfo=await fs.stat(resolved);if(!fileInfo.isFile()||fileInfo.size<1||fileInfo.size>MAX_PROJECT_BYTES)throw new Error('Het projectbestand is leeg, geen regulier bestand of groter dan de toegestane limiet.');
     const project=decodeProject(await fs.readFile(resolved));
     const historyItem=options.historyItem||null;
@@ -777,13 +900,13 @@ async function uniqueProjectPath(preferredBasePath,name) {
   throw new Error('Er kon geen unieke projectnaam worden gemaakt.');
 }
 
-async function atomicWriteFile(filePath,bytes){await fs.mkdir(path.dirname(filePath),{recursive:true});const temp=`${filePath}.${process.pid}.${Date.now()}.tmp`;await fs.writeFile(temp,bytes);try{await fs.rename(temp,filePath);}catch(error){await fs.rm(temp,{force:true}).catch(()=>{});throw error;}}
-
 function focusOrOpenSecondInstance(details){if(!runtimeReady){deferredSecondInstance=details;return;}if(details.projectPath){openProjectFile(details.projectPath);return;}openGrabbrHome({source:'app-reopen',onlyWhenNoVisible:true}).catch(error=>console.error('Grabbr heropenen mislukt:',error));}
 const instanceController=acquireSingleInstance(app,focusOrOpenSecondInstance);
 app.on('open-file',(event,filePath)=>{event.preventDefault();if(!app.isReady())pendingProjectFiles.push(filePath);else openProjectFile(filePath);});
 
 if (instanceController.acquired) app.whenReady().then(async () => {
+  const previousRuntimeState=runtimeSentinel.begin({version:packageMetadata.version,platform:process.platform,architecture:process.arch});
+  if(previousRuntimeState&&previousRuntimeState.status!=='clean-exit')reportRuntimeIncident('previous-session-not-clean',{previousStatus:previousRuntimeState.status,previousUpdatedAt:previousRuntimeState.updatedAt});
   await loadSettings();
   historyStore=new HistoryStore(path.join(app.getPath('userData'),'history'),fs,50);await historyStore.init();
   historyRevealHandler=createHistoryRevealHandler({historyStore,fs,shell,platform:process.platform});
@@ -810,6 +933,7 @@ if (instanceController.acquired) app.whenReady().then(async () => {
   });
   installApplicationMenu();createWindow({startHidden}); createTray(); registerShortcuts(shortcuts);
   runtimeReady=true;
+  runtimeSentinel.markReady({version:packageMetadata.version,platform:process.platform,architecture:process.arch});
   const pendingInstance=instanceController.consumePending();if(pendingInstance)focusOrOpenSecondInstance(pendingInstance);
   if(deferredSecondInstance){const details=deferredSecondInstance;deferredSecondInstance=null;focusOrOpenSecondInstance(details);}
   for(const filePath of pendingProjectFiles.splice(0))await openProjectFile(filePath);
@@ -819,6 +943,10 @@ if (instanceController.acquired) app.whenReady().then(async () => {
   app.on('activate',handleAppActivate);
   const displaysChanged=()=>{if(overlayWindows.size){closeAllOverlays();restoreRegionRequester();notifyCaptureError(new Error('De beeldschermindeling is gewijzigd. Start de gebiedsselectie opnieuw.'));}};
   screen.on('display-added',displaysChanged);screen.on('display-removed',displaysChanged);screen.on('display-metrics-changed',displaysChanged);
+}).catch(error=>{
+  reportRuntimeIncident('startup-failed',{name:error?.name,message:error?.message,stack:error?.stack});
+  console.error('Grabbr kon niet volledig starten:',error);
+  app.exit(1);
 });
 
 app.on('before-quit', event => {
@@ -828,6 +956,7 @@ app.on('before-quit', event => {
     return;
   }
   app.isQuitting = true; shortcutManager?.unregister(); closeAllOverlays();
+  try { runtimeSentinel.markClean({version:packageMetadata.version}); } catch (error) { console.error('Runtime-sentinel kon niet schoon worden afgesloten:',error); }
 });
 app.on('window-all-closed', () => { if (lifecyclePolicy.shouldQuitOnAllWindowsClosed(Boolean(tray))) app.quit(); });
 
@@ -838,6 +967,83 @@ const ipcRegistrar = createIpcRegistrar(rawIpcRegistration, {
 });
 ipcMain.handle = ipcRegistrar.handle;
 ipcMain.on = ipcRegistrar.on;
+
+function enqueueSettingsMutation(task) {
+  const run = settingsMutationQueue.then(task, task);
+  settingsMutationQueue = run.catch(() => {});
+  return run;
+}
+
+function runtimeSettingsState() {
+  return {
+    shortcuts: { ...shortcuts }, shortcutStatus: { ...shortcutStatus }, storage: { ...storage }, startup: { ...startup },
+    annotation: { ...annotation }, general: { ...general }, capture: { ...captureSettings }, editor: { ...editorSettings },
+    updates: { ...updates }, recent: { ...recent }
+  };
+}
+
+function restoreRuntimeSettings(previous) {
+  shortcuts = { ...previous.shortcuts }; shortcutStatus = { ...previous.shortcutStatus }; storage = { ...previous.storage };
+  startup = { ...previous.startup }; annotation = { ...previous.annotation }; general = { ...previous.general };
+  captureSettings = { ...previous.capture }; editorSettings = { ...previous.editor }; updates = { ...previous.updates }; recent = { ...previous.recent };
+  lastSavedPath = recent.lastSavedPath;
+}
+
+async function persistSettingsPatch(patch = {}) {
+  const previous = runtimeSettingsState();
+  const merged = mergeSettingsPatch(settingsDocument(), patch);
+  const migrated = migrateSettings(merged, storage.directory);
+  const requestedDirectory = path.resolve(migrated.storage.directory || storage.directory);
+  const changesShortcuts = Boolean(patch?.shortcuts && typeof patch.shortcuts === 'object');
+  const changesStartup = Object.prototype.hasOwnProperty.call(patch?.general || {}, 'startup');
+  let shortcutsApplied = false;
+  let startupApplied = false;
+  try {
+    if (patch?.storage && typeof patch.storage === 'object') {
+      if (!approvedStorageDirectories.has(requestedDirectory) && requestedDirectory !== path.resolve(storage.directory)) return { ok: false, reason: 'Kies de opslagmap eerst via de mapdialoog.' };
+      await fs.mkdir(requestedDirectory, { recursive: true });
+      await fs.access(requestedDirectory);
+    }
+    if (changesShortcuts) {
+      const shortcutResult = registerShortcuts(migrated.shortcuts);
+      if (!shortcutResult.ok) return shortcutResult;
+      shortcutsApplied = true;
+    }
+    if (changesStartup) {
+      const startupResult = applyStartupPreference(migrated.general.startup);
+      if (!startupResult.ok) {
+        if (shortcutsApplied) registerShortcuts(previous.shortcuts);
+        return startupResult;
+      }
+      startupApplied = true;
+    }
+    shortcuts = migrated.shortcuts;
+    general = migrated.general;
+    captureSettings = migrated.capture;
+    storage = migrated.storage;
+    editorSettings = migrated.editor;
+    updates = migrated.updates;
+    recent = migrated.recent;
+    startup = { openAtLogin: migrated.general.startup };
+    annotation = { afterCopy: migrated.general.afterCopy };
+    lastSavedPath = recent.lastSavedPath;
+    applyCaptureVisibilityProtection();
+    await saveSettings();
+    settingsRevision += 1;
+    try { installApplicationMenu(); } catch (error) { console.error('Applicatiemenu kon na instellingenwijziging niet worden vernieuwd:', error); }
+    try { refreshTrayMenu(); } catch (error) { console.error('Traymenu kon na instellingenwijziging niet worden vernieuwd:', error); }
+    try { broadcastSettings(); } catch (error) { console.error('Instellingensynchronisatie naar vensters is mislukt:', error); }
+    return { ok: true, ...settingsSnapshot() };
+  } catch (error) {
+    restoreRuntimeSettings(previous);
+    if (shortcutsApplied) registerShortcuts(previous.shortcuts);
+    if (startupApplied) applyStartupPreference(previous.startup.openAtLogin);
+    try { installApplicationMenu(); } catch (menuError) { console.error('Applicatiemenu kon na rollback niet worden vernieuwd:', menuError); }
+    try { refreshTrayMenu(); } catch (menuError) { console.error('Traymenu kon na rollback niet worden vernieuwd:', menuError); }
+    try { broadcastSettings(); } catch (syncError) { console.error('Instellingensynchronisatie na rollback is mislukt:', syncError); }
+    return { ok: false, reason: `Instellingen konden niet worden opgeslagen: ${error.message}`, ...settingsSnapshot() };
+  }
+}
 
 ipcMain.handle('app:info', () => ({
   platform: process.platform,
@@ -881,8 +1087,8 @@ ipcMain.handle('window:minimize-self',event=>{
   if(isMac)win.hide();else win.minimize();return{ok:true};
 });
 
-ipcMain.handle('settings:update-shortcuts', async (_event, next) => { const result = registerShortcuts(next); if (result.ok) { await saveSettings(); broadcastSettings(); } return result; });
-ipcMain.handle('settings:reset-shortcuts', async () => { const result = registerShortcuts({ ...DEFAULTS }); if (result.ok) { await saveSettings(); broadcastSettings(); } return result; });
+ipcMain.handle('settings:update-shortcuts', async (_event, next) => enqueueSettingsMutation(() => persistSettingsPatch({ shortcuts: next })));
+ipcMain.handle('settings:reset-shortcuts', async () => enqueueSettingsMutation(() => persistSettingsPatch({ shortcuts: { ...DEFAULTS } })));
 ipcMain.handle('settings:choose-storage-directory', async event => {
   const parent = BrowserWindow.fromWebContents(event.sender) || mainWindow;
   const result = await dialog.showOpenDialog(parent, { title: 'Kies de standaard opslagmap', defaultPath: storage.directory || app.getPath('pictures'), properties: ['openDirectory', 'createDirectory'] });
@@ -890,40 +1096,20 @@ ipcMain.handle('settings:choose-storage-directory', async event => {
   const directory=path.resolve(result.filePaths[0]);approvedStorageDirectories.add(directory);return{canceled:false,directory};
 });
 ipcMain.handle('settings:update-storage', async (_event, next) => {
-  const directory = typeof next?.directory === 'string' ? path.resolve(next.directory) : storage.directory;
-  if (!directory) return { ok: false, reason: 'Kies eerst een opslagmap.' };
-  if(!approvedStorageDirectories.has(directory)&&directory!==path.resolve(storage.directory))return{ok:false,reason:'Kies de opslagmap eerst via de mapdialoog.'};
-  try {
-    await fs.mkdir(directory, { recursive: true }); await fs.access(directory);
-    storage = { autoSave: next.autoSave !== false, directory };
-    await saveSettings(); broadcastSettings();
-    return { ok: true, storage: { ...storage } };
-  } catch (error) { return { ok: false, reason: `De opslagmap is niet beschikbaar: ${error.message}` }; }
+  return enqueueSettingsMutation(() => persistSettingsPatch({ storage: next }));
 });
 ipcMain.handle('settings:update-startup', async (_event, enabled) => {
-  const previous = { ...startup }; const result = applyStartupPreference(Boolean(enabled));
-  if (!result.ok) { startup = previous; return result; }
-  await saveSettings(); broadcastSettings(); return result;
+  return enqueueSettingsMutation(() => persistSettingsPatch({ general: { startup: Boolean(enabled) } }));
 });
 ipcMain.handle('settings:update-annotation', async (_event, next) => {
-  annotation = normalizeAnnotationSettings(next);
-  await saveSettings(); broadcastSettings();
-  return { ok: true, annotation: { ...annotation } };
+  const normalized = normalizeAnnotationSettings(next);
+  return enqueueSettingsMutation(() => persistSettingsPatch({ general: { afterCopy: normalized.afterCopy } }));
 });
-ipcMain.handle('settings:update-carousel',async(_event,expanded)=>{general.recentScreenshotsExpanded=expanded===true;await saveSettings();broadcastSettings();return{ok:true,expanded:general.recentScreenshotsExpanded};});
-ipcMain.handle('settings:update-color-presets',async(_event,presets)=>{editorSettings={...editorSettings,colorPresets:normalizePersonalPresets(presets)};await saveSettings();broadcastSettings();return{ok:true,colorPresets:[...editorSettings.colorPresets]};});
-ipcMain.handle('settings:update-last-capture',async(_event,mode)=>{if(!['window','region','screen','ocr'].includes(mode))return{ok:false,reason:'Onbekende capturemodus.'};general.lastCaptureMode=mode;await saveSettings();broadcastSettings();return{ok:true,mode};});
-ipcMain.handle('settings:update-all',async(_event,next)=>{
-  const requestedDirectory=typeof next?.storage?.directory==='string'?path.resolve(next.storage.directory):path.resolve(storage.directory);
-  if(!approvedStorageDirectories.has(requestedDirectory)&&requestedDirectory!==path.resolve(storage.directory))return{ok:false,reason:'Kies de opslagmap eerst via de mapdialoog.'};
-  const shortcutResult=registerShortcuts(next.shortcuts||shortcuts); if(!shortcutResult.ok)return shortcutResult;
-  const migrated=migrateSettings({...next,shortcuts:shortcutResult.shortcuts,recent},storage.directory);
-  const startupResult=applyStartupPreference(migrated.general.startup); if(!startupResult.ok)return startupResult;
-  shortcuts=migrated.shortcuts; general=migrated.general; captureSettings=migrated.capture; storage=migrated.storage; editorSettings=migrated.editor; updates=migrated.updates;
-  startup={openAtLogin:general.startup}; annotation={afterCopy:general.afterCopy};
-  applyCaptureVisibilityProtection(); await saveSettings(); broadcastSettings(); refreshTrayMenu();
-  return {ok:true,...settingsSnapshot()};
-});
+ipcMain.handle('settings:update-carousel',async(_event,expanded)=>enqueueSettingsMutation(() => persistSettingsPatch({ general: { recentScreenshotsExpanded: expanded === true } })));
+ipcMain.handle('settings:update-color-presets',async(_event,presets)=>{const result=await enqueueSettingsMutation(() => persistSettingsPatch({ editor: { colorPresets: normalizePersonalPresets(presets) } }));return{...result,colorPresets:[...(result.editor?.colorPresets||editorSettings.colorPresets||[])]};});
+ipcMain.handle('settings:update-last-capture',async(_event,mode)=>{if(!['window','region','screen','ocr'].includes(mode))return{ok:false,reason:'Onbekende capturemodus.'};return enqueueSettingsMutation(() => persistSettingsPatch({ general: { lastCaptureMode: mode } }));});
+ipcMain.handle('settings:update-patch',async(_event,patch)=>enqueueSettingsMutation(() => persistSettingsPatch(patch)));
+ipcMain.handle('settings:update-all',async(_event,next)=>enqueueSettingsMutation(() => persistSettingsPatch(next)));
 ipcMain.handle('updates:check-now', async () => performUpdateCheck({ manual: true }));
 ipcMain.handle('updates:download', (event,assetKey) => startUpdateDownload(event,assetKey));
 ipcMain.handle('updates:show-downloaded',async()=>{if(!downloadedUpdatePath)return{ok:false,reason:'Er is nog geen voltooide update-download.'};try{await fs.access(downloadedUpdatePath);shell.showItemInFolder(downloadedUpdatePath);return{ok:true};}catch{return{ok:false,reason:'Het gedownloade bestand bestaat niet meer.'};}});

@@ -13,10 +13,12 @@ test('pull requests en stabiele branches draaien dezelfde test- en checkflow',()
   assert.match(ci,/npm ci --ignore-scripts/);
   assert.match(ci,/run: npm test/);
   assert.match(ci,/run: npm run check/);
+  assert.equal((ci.match(/node-version: 26/g)||[]).length,3);
+  assert.equal((ci.match(/npm run lockfile:verify/g)||[]).length,3);
   assert.match(ci,/permissions:\s*\n\s*contents: read/);
 });
 
-test('releasejobs gebruiken actuele Node 24-actions, exacte installs en minimale rechten',()=>{
+test('releasejobs gebruiken Node 26, actuele acties, exacte installs en minimale rechten',()=>{
   for(const [action,sha,version] of [
     ['actions/checkout','3d3c42e5aac5ba805825da76410c181273ba90b1','v7.0.1'],
     ['actions/setup-node','949feb2413d6458794dcd2491c4babbbce0c15c1','v7.1.0'],
@@ -29,6 +31,8 @@ test('releasejobs gebruiken actuele Node 24-actions, exacte installs en minimale
   assert.match(release,/draft-release:[\s\S]*?permissions:\s*\n\s*contents: write/);
   assert.doesNotMatch(release,/npm install --no-audit/);
   assert.ok((release.match(/npm ci/g)||[]).length>=3);
+  assert.equal((release.match(/node-version: 26/g)||[]).length,3);
+  assert.match(release,/npm run lockfile:verify/);
 });
 
 test('Dependabot onderhoudt npm en GitHub Actions wekelijks en afzonderlijk',()=>{

@@ -31,10 +31,17 @@ const artifacts = expected.map(name => {
   };
 });
 const manifest = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   release: version,
   generatedAt: new Date().toISOString(),
   algorithm: 'SHA-256',
+  source: {
+    commit: process.env.SOURCE_COMMIT || process.env.GITHUB_SHA || null,
+    repository: process.env.GITHUB_REPOSITORY || null,
+    workflowRun: process.env.GITHUB_SERVER_URL && process.env.GITHUB_REPOSITORY && process.env.GITHUB_RUN_ID
+      ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
+      : null
+  },
   artifacts
 };
 const output = path.join(directory, `Grabbr-${version}-artifact-manifest.json`);

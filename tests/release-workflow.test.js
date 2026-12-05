@@ -57,9 +57,10 @@ test('draft-release wacht op test, macOS en Windows', () => {
   assert.deepEqual(new Set(needs(draftJob)), new Set(['test', 'macos-arm64', 'windows-x64']));
 });
 
-test('tag-package mismatch, stabiele branch en ontbrekende artifacts falen expliciet', () => {
+test('tag-package mismatch, actuele default-branch head en ontbrekende artifacts falen expliciet', () => {
   assert.match(testJob, /Tag \$TAG does not match package\.json/);
-  assert.match(testJob, /git merge-base --is-ancestor/);
+  assert.match(testJob, /current default-branch head/);
+  assert.match(testJob, /Require a successful Prepare Release run/);
   assert.match(draftJob, /Missing release artifact/);
   assert.match(macJob, /if-no-files-found:\s*error/);
   assert.match(windowsJob, /if-no-files-found:\s*error/);
@@ -89,4 +90,14 @@ test('releasejob genereert centrale SHA-256-checksums en uploadt complete set', 
   assert.match(draftJob, /macOS-arm64\.dmg/);
   assert.match(draftJob, /Windows-x64-Setup\.exe/);
   assert.match(draftJob, /Windows-x64-Portable\.exe/);
+  assert.match(draftJob, /verify-release-artifacts\.js/);
+  assert.match(draftJob, /environment: release/);
+});
+
+test('shipped artifacts starten met schone profielen en Setup wordt echt geïnstalleerd', () => {
+  assert.match(macJob, /GRABBR_SMOKE_USER_DATA/);
+  assert.match(macJob, /grabbr-shipped-dmg-smoke\.json/);
+  assert.match(windowsJob, /GRABBR_SMOKE_USER_DATA/);
+  assert.match(windowsJob, /Clean-install and smoke-test the shipped Windows Setup/);
+  assert.match(windowsJob, /Uninstall.*\\\.exe/);
 });

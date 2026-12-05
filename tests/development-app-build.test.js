@@ -72,7 +72,8 @@ test('dubbelklikbaar command controleert prerequisites, valideert en bouwt in ti
   assert.ok(fs.statSync(commandPath).mode & 0o100, 'commandbestand moet executable zijn');
   assert.match(command, /^#!\/bin\/bash/);
   assert.match(command, /Darwin/);
-  assert.match(command, /Node\.js 22/);
+  assert.match(command, /Node\.js 26/);
+  assert.match(command, /npm 11/);
   assert.match(command, /command -v codesign/);
   assert.match(command, /Object\.keys\(lock\.packages\|\|\{\}\)\.length/);
   assert.match(command, /LOCK_PACKAGE_COUNT.*-le 50/s);

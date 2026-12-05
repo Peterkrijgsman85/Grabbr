@@ -75,7 +75,7 @@ try {
 
 const productionCounts = counts(production.report);
 const developmentCounts = counts(development.report);
-const productionBlockers = productionCounts.high + productionCounts.critical;
+const productionBlockers = productionCounts.total;
 const developmentFindings = auditFindings(development.report);
 const developmentCritical = developmentFindings.filter(item => item.severity === 'critical');
 const developmentHigh = developmentFindings.filter(item => item.severity === 'high');
@@ -121,7 +121,7 @@ console.log(`Development vulnerabilities: low=${developmentCounts.low}, moderate
 console.log(`Audit-samenvatting: ${summaryOutput}`);
 
 if (productionBlockers > 0) {
-  console.error('Releasegate geblokkeerd: production/runtime bevat high/critical vulnerabilities.');
+  console.error('Releasegate geblokkeerd: production/runtime moet exact 0 kwetsbaarheden bevatten.');
   process.exit(1);
 }
 if (developmentCritical.length > 0) {

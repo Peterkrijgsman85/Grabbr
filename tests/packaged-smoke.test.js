@@ -25,8 +25,8 @@ test('smokemode is uitsluitend expliciet beschikbaar in een packaged app', () =>
 test('smoke-receipt wordt atomisch als JSON geschreven', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'grabbr-smoke-'));
   const filePath = path.join(directory, 'receipt.json');
-  await writeReceipt(filePath, { schemaVersion:1, ok:true });
-  assert.deepEqual(JSON.parse(fs.readFileSync(filePath, 'utf8')), { schemaVersion:1, ok:true });
+  await writeReceipt(filePath, { schemaVersion:2, ok:true });
+  assert.deepEqual(JSON.parse(fs.readFileSync(filePath, 'utf8')), { schemaVersion:2, ok:true });
   assert.deepEqual(fs.readdirSync(directory), ['receipt.json']);
   fs.rmSync(directory, { recursive:true, force:true });
 });
@@ -48,6 +48,16 @@ test('releaseworkflow draait echte packaged smoke-tests op macOS en Windows v√≥√
   assert.match(mac, /Contents\/MacOS\/Grabbr/);
   assert.match(mac, /Package ZIP and DMG/);
   assert.ok(mac.indexOf('validate-smoke-receipt.js') < mac.indexOf('Package ZIP and DMG'));
+  assert.match(mac, /Validate shipped macOS ZIP and DMG/);
+  assert.match(mac, /unzip -tq/);
+  assert.match(mac, /grabbr-shipped-macos-smoke\.json/);
+  assert.match(mac, /hdiutil attach -nobrowse -readonly/);
+  assert.match(mac, /grabbr-shipped-dmg-smoke\.json/);
+  assert.match(mac, /GRABBR_SMOKE_USER_DATA/);
   assert.match(windows, /win-unpacked/);
   assert.ok(windows.indexOf('validate-smoke-receipt.js') < windows.indexOf('Normalize and validate artifact names'));
+  assert.match(windows, /Validate shipped Windows executables and portable runtime/);
+  assert.match(windows, /grabbr-shipped-windows-smoke\.json/);
+  assert.match(windows, /Windows-x64-Portable\.exe/);
+  assert.match(windows, /Clean-install and smoke-test the shipped Windows Setup/);
 });

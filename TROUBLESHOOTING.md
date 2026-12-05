@@ -1,29 +1,34 @@
 # Grabbr troubleshooting
 
-## Project meldt ontbrekende of dubbele annotatie-ID's
+## Node.js start niet op macOS
 
-Grabbr 0.7.7 bewaart iedere annotatie als object met een stabiele unieke ID. Nieuwe annotaties krijgen de ID bij creatie; plakken maakt altijd een nieuwe ID. Bij het openen van legacy `.grabbr`-data worden uitsluitend ontbrekende, ongeldige of dubbele IDs deterministisch gemigreerd. De eerste geldige ID blijft behouden en geen annotatie wordt verwijderd. De editor meldt wanneer zo'n migratie is uitgevoerd.
+Herstel eerst de Node 26 LTS-installatie. Omzeil de releasegate niet met een andere major.
 
-Als openen toch faalt, bewaar het originele `.grabbr`-bestand en maak geen handmatige wijzigingen in de ZIP-container. Een corrupte container, onbekend annotatietype of beschadigde brondata wordt bewust niet stil gerepareerd.
+```bash
+node --version
+npm --version
+```
 
-## Tekenvorm lijkt na loslaten nog actief
+Verwacht: Node `v26.x` en npm `11.x`.
 
-Kader, pijl, lijn en ellips horen na de eerste pointerup direct te committen en daarna idle te zijn terwijl de gekozen tekentool actief blijft. De zojuist gemaakte annotatie mag handles tonen, maar resize start alleen met een nieuwe pointerdown op een handle. Een minimale drag onder vier documentpixels wordt geannuleerd. Loslaten buiten het canvas wordt via pointer capture en een window-fallback verwerkt. Controleer bij afwijkend gedrag dat de nieuwste 0.7.7 development source is gebruikt en dat geen oude rendererbestanden in een bestaande appbundle zijn achtergebleven.
+## Schermcapture werkt niet op macOS
 
-## Stap blijft geselecteerd en blokkeert nieuwe stappen
+Open **Systeeminstellingen → Privacy en beveiliging → Scherm- en systeemaudio-opname**, geef Grabbr toegang en start de app opnieuw. Een geweigerde permissie hoort een duidelijke fout te geven zonder project- of instellingenschade.
 
-In de actuele bron gebruikt Stap geen pointer capture of dragstate voor plaatsing. Een stap mag geselecteerd blijven, maar clicks buiten het begrensde badge-/handle-hitgebied moeten direct het volgende nummer plaatsen. Als dat niet gebeurt, controleer dat zowel `src/canvas-engine.js` als `src/styles.css` uit dezelfde nieuwste source zijn geladen; oude rendererbestanden kunnen de eerdere hit- of pointerstate behouden.
+## Windows SmartScreen of macOS Gatekeeper waarschuwt
 
-## Directe updatedownload ontbreekt
+De huidige distributie is niet commercieel ondertekend. Controleer bestandsnaam en SHA-256 tegen de gepubliceerde release voordat je een OS-uitzondering gebruikt. Een functionele smoke-test bewijst geen Developer ID, notarisatie, Authenticode of reputatie.
 
-De knop wordt alleen getoond als de nieuwste gepubliceerde niet-draft release een exact benoemde asset voor het actieve platform en de actieve architectuur bevat:
+## Onverwacht gesloten of hersteld venster
 
-- `Grabbr-<versie>-macOS-arm64.dmg` (ZIP alleen als fallback)
-- `Grabbr-<versie>-Windows-x64-Setup.exe`
-- optioneel `Grabbr-<versie>-Windows-x64-Portable.exe`
+Grabbr kan een renderer begrensd herstellen. Een annotatievenster opent bij voorkeur het laatst atomisch opgeslagen project. Na herhaalde fouten stopt herstel om een crashlus te voorkomen.
 
-Bij ontbrekende, dubbele of onveilige assets blijft **Bekijk release** beschikbaar. Grabbr downloadt uitsluitend de `browser_download_url` uit de GitHub API-respons, installeert niets automatisch en overschrijft geen bestaand bestand.
+Diagnostiek staat lokaal onder de Grabbr-userData in `runtime/session-state.json` en `runtime/incidents.jsonl`. Bewaar bij een reproduceerbare fout het originele project, de exacte stappen en deze logs.
 
-## macOS Gatekeeper
+## Project kan niet worden geopend
 
-Development- en ad-hoc builds kunnen unsigned zijn. Een gedownloade macOS-build kan daarom bevestiging via Systeeminstellingen → Privacy en beveiliging vereisen. Definitieve notificatiebranding en normale Gatekeeper-verificatie moeten met een packaged, code-signed build worden getest.
+Maak geen handmatige wijzigingen in de ZIP-container. Grabbr weigert corrupte, te grote of onverwachte projectinhoud bewust. Bewaar het originele bestand voor analyse. Een project dat al in een venster openstaat wordt gefocust in plaats van opnieuw als schrijvende sessie geopend.
+
+## Updatedownload ontbreekt
+
+De gepubliceerde release moet exact benoemde assets en een geldig `Grabbr-<versie>-SHA256SUMS.txt` bevatten. Bij ontbrekende, dubbele of onveilige metadata blijft alleen **Bekijk release** beschikbaar. Grabbr installeert niets automatisch en overschrijft geen bestaand bestand.
