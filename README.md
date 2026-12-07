@@ -97,7 +97,7 @@ Gebruik op macOS `generate-lockfile-macos.command` of op Windows `generate-lockf
 
 De repository bevat afzonderlijke CI-gates voor tests, statische checks en security. **Prepare Release (no tag)** controleert de exacte default-branchcommit, eerdere CI-resultaten, lockfile, audits, SBOM en de werkelijk verpakte macOS- en Windowsbestanden. De workflow maakt geen tag en publiceert niets. De tagworkflow accepteert alleen dezelfde voorbereide commit en maakt uitsluitend een Draft Release achter de beschermde `release`-omgeving.
 
-Een tijdelijke development/build-securityreview is machineleesbaar en fail-closed: productie moet volledig schoon zijn, critical blokkeert altijd en iedere niet-verlopen uitzondering moet exact overeenkomen met package, versie, node, keten en advisoryset. Zie [SECURITY-REVIEW-1.0.0.md](SECURITY-REVIEW-1.0.0.md).
+Een tijdelijke development/build-securityreview is machineleesbaar en fail-closed: productie moet volledig schoon zijn, critical blokkeert altijd en iedere niet-verlopen uitzondering moet exact overeenkomen met package, versie, node, keten en advisoryset. Zie [SECURITY-REVIEW-1.0.1.md](SECURITY-REVIEW-1.0.1.md).
 
 ## Licentie
 
