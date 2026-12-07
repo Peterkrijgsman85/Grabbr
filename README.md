@@ -24,9 +24,9 @@ Gebruik uitsluitend bestanden uit de gepubliceerde GitHub Release:
 
 | Platform | Bestand |
 | --- | --- |
-| macOS Apple Silicon | `Grabbr-1.0.0-macOS-arm64.dmg` of `.zip` |
-| Windows x64 | `Grabbr-1.0.0-Windows-x64-Setup.exe` |
-| Windows x64 zonder installatie | `Grabbr-1.0.0-Windows-x64-Portable.exe` |
+| macOS Apple Silicon | `Grabbr-1.0.1-macOS-arm64.dmg` of `.zip` |
+| Windows x64 | `Grabbr-1.0.1-Windows-x64-Setup.exe` |
+| Windows x64 zonder installatie | `Grabbr-1.0.1-Windows-x64-Portable.exe` |
 
 Controleer het bestand met `Grabbr-1.0.0-SHA256SUMS.txt`. Het releaseartifactmanifest, de dependency-audits en de CycloneDX-SBOM staan in dezelfde release.
 
