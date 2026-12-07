@@ -1,4 +1,4 @@
-# Grabbr 1.0.0 — tijdelijke securityreview voor dev/build `tar@7.5.24`
+# Grabbr 1.0.1 — tijdelijke securityreview voor dev/build `tar@7.5.24`
 
 ## Status
 
@@ -6,7 +6,7 @@ De production/runtime-audit moet exact **0 kwetsbaarheden** blijven rapporteren.
 
 De bestaande machineleesbare uitzondering in `security/dependency-audit-review.json`:
 
-- geldt alleen exact voor release 1.0.0, `tar@7.5.24`, `node_modules/tar`, range `<=8.0.1`, de vastgelegde twintig GHSA-ID's en de volledige dependencyketen;
+- geldt alleen exact voor release 1.0.1, `tar@7.5.24`, `node_modules/tar`, range `<=8.0.1`, de vastgelegde twintig GHSA-ID's en de volledige dependencyketen;
 - vereist production total 0, development critical 0 en exact dezelfde auditmetadata;
 - vervalt op **2026-12-19 23:59:59 UTC**;
 - blokkeert bij iedere versie-, advisory-, node-, scope-, keten- of datumafwijking;
@@ -14,7 +14,7 @@ De bestaande machineleesbare uitzondering in `security/dependency-audit-review.j
 
 ## Releasebesluit
 
-Deze tijdelijke review is uitsluitend een begrensde overgangsmaatregel voor lokale ontwikkeling en de eerste 1.0.0-releasekandidaat. Electron 45.6.1 is officieel bijgewerkt; electron-builder 26.18.1 blijft de stabiele builderbasis. Een publieke 1.0.0 mag alleen worden gepubliceerd wanneer de volledige Node 26-gate op de exacte releasecommit groen is en de eigenaar het resterende buildtoolingrisico expliciet opnieuw heeft beoordeeld. Als vóór publicatie een stabiele, compatibele electron-builder/app-builder-lib-keten met tar 8.0.2 of nieuwer beschikbaar is, heeft die migratie de voorkeur en moet deze uitzondering worden verwijderd.
+Deze tijdelijke review is uitsluitend een begrensde overgangsmaatregel voor lokale ontwikkeling en de eerste 1.0.1-releasekandidaat. Electron 45.6.1 is officieel bijgewerkt; electron-builder 26.18.1 blijft de stabiele builderbasis. Een publieke 1.0.1 mag alleen worden gepubliceerd wanneer de volledige Node 26-gate op de exacte releasecommit groen is en de eigenaar het resterende buildtoolingrisico expliciet opnieuw heeft beoordeeld. Als vóór publicatie een stabiele, compatibele electron-builder/app-builder-lib-keten met tar 8.0.2 of nieuwer beschikbaar is, heeft die migratie de voorkeur en moet deze uitzondering worden verwijderd.
 
 ## Verplichte controles
 

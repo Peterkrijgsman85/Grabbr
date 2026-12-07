@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "release": "1.0.0",
-  "reviewedAt": "2026-12-05",
+  "release": "1.0.1",
+  "reviewedAt": "2026-12-07",
   "policy": {
     "productionCommand": "npm audit --omit=dev --audit-level=high",
     "productionAnySeverity": "block",
@@ -33,7 +33,7 @@
         "node_modules/tar": "7.5.24"
       },
       "remediation": "Replace tar 7.5.24 with tar 8.0.2 or newer only after electron-builder/app-builder-lib and node-gyp declare a compatible tar 8 range, then repeat macOS arm64 and Windows x64 packaged smoke tests. Do not use npm audit fix --force and do not force a transitive major override.",
-    "rationale": "tar 7.5.24 is present only in the pinned electron-builder 26.18.1 development/build tree and is absent from npm audit --omit=dev. Both app-builder-lib 26.18.1 and node-gyp 12.4.0 remain on the tar 7 major range, while the complete advisory set requires tar 8.0.2 or newer. Forcing tar 8 across those declared ranges is not a compatibility-preserving patch for the 1.0.0 development source.",
+    "rationale": "tar 7.5.24 is present only in the pinned electron-builder 26.18.1 development/build tree and is absent from npm audit --omit=dev. Both app-builder-lib 26.18.1 and node-gyp 12.4.0 remain on the tar 7 major range, while the complete advisory set requires tar 8.0.2 or newer. Forcing tar 8 across those declared ranges is not a compatibility-preserving patch for the 1.0.1 development source.",
       "riskControls": [
         "npm audit --omit=dev must report zero vulnerabilities, not only zero high/critical findings",
         "npm ci uses the reviewed package-lock.json and build inputs must come only from trusted project or vendor sources",

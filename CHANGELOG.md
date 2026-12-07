@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.1 — 2026-12-07
+
+### Opgelost
+
+- Geschiedenis bewaart bij gelijke capturetijdstempels voortaan een persistente registratievolgorde in plaats van een willekeurige UUID-volgorde.
+- Bestaande history-indexen worden veilig en deterministisch gemigreerd naar indexformaat 2.
+- De regressietest dekt gelijke tijdstempels, de limiet van 50 captures en dezelfde volgorde na herstart.
+
+### Releasevalidatie
+
+- `npm run ci:preflight` voert lokaal dezelfde Node 26-broncontroles uit als GitHub Actions: exacte installatie, lockfile, tests, statische checks, release-readiness, dependency-audits en SBOM.
+
 ## 1.0.0 — 2026-12-05
 
 Eerste officiële Grabbr-release.

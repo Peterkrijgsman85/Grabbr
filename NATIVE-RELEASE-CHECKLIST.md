@@ -1,4 +1,4 @@
-# Grabbr 1.0.0 — native releasechecklist
+# Grabbr 1.0.1 — native releasechecklist
 
 Noteer per regel datum, tester, OS-versie, artifactnaam, SHA-256 en korte evidence. Een lege regel is niet geslaagd.
 
