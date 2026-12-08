@@ -24,11 +24,11 @@ Gebruik uitsluitend bestanden uit de gepubliceerde GitHub Release:
 
 | Platform | Bestand |
 | --- | --- |
-| macOS Apple Silicon | `Grabbr-1.0.1-macOS-arm64.dmg` of `.zip` |
-| Windows x64 | `Grabbr-1.0.1-Windows-x64-Setup.exe` |
-| Windows x64 zonder installatie | `Grabbr-1.0.1-Windows-x64-Portable.exe` |
+| macOS Apple Silicon | `Grabbr-1.0.2-macOS-arm64.dmg` of `.zip` |
+| Windows x64 | `Grabbr-1.0.2-Windows-x64-Setup.exe` |
+| Windows x64 zonder installatie | `Grabbr-1.0.2-Windows-x64-Portable.exe` |
 
-Controleer het bestand met `Grabbr-1.0.1-SHA256SUMS.txt`. Het releaseartifactmanifest, de dependency-audits en de CycloneDX-SBOM staan in dezelfde release.
+Controleer het bestand met `Grabbr-1.0.2-SHA256SUMS.txt`. Het releaseartifactmanifest, de dependency-audits en de CycloneDX-SBOM staan in dezelfde release.
 
 ## Installatie
 
@@ -82,14 +82,11 @@ Maak voor belangrijke projecten desondanks normale back-ups. Visuele blur en pix
 Vereist: **Node.js 26 LTS** en **npm 11**.
 
 ```bash
-npm ci --ignore-scripts --no-audit --no-fund
-npm test
-npm run check
-npm run security:release
+npm run ci:preflight
 npm start
 ```
 
-Gebruik op macOS `generate-lockfile-macos.command` of op Windows `generate-lockfile-windows.bat` om de volledige lockfile en lokale bron-gates in de juiste volgorde uit te voeren. Zie [BUILDING.md](BUILDING.md), [CONTRIBUTING.md](CONTRIBUTING.md) en [RELEASE.md](RELEASE.md).
+`ci:preflight` gebruikt de gecommitte, volledige `package-lock.json` en voert in één opdracht de lockfilecontrole, tests, statische checks, release-readiness, dependency-audits en SBOM uit. Genereer de lockfile alleen opnieuw bij een bewuste dependencywijziging. Zie [BUILDING.md](BUILDING.md), [CONTRIBUTING.md](CONTRIBUTING.md) en [RELEASE.md](RELEASE.md).
 
 `build-macos-development-app.command` maakt lokaal **Grabbr Development** met bundle-ID `com.grabbr.app.development` en gescheiden gebruikersdata. Deze testapp is niet Developer ID-signed en niet genotariseerd en mag niet als distributie worden gebruikt.
 
@@ -97,7 +94,7 @@ Gebruik op macOS `generate-lockfile-macos.command` of op Windows `generate-lockf
 
 De repository bevat afzonderlijke CI-gates voor tests, statische checks en security. **Prepare Release (no tag)** controleert de exacte default-branchcommit, eerdere CI-resultaten, lockfile, audits, SBOM en de werkelijk verpakte macOS- en Windowsbestanden. De workflow maakt geen tag en publiceert niets. De tagworkflow accepteert alleen dezelfde voorbereide commit en maakt uitsluitend een Draft Release achter de beschermde `release`-omgeving.
 
-Een tijdelijke development/build-securityreview is machineleesbaar en fail-closed: productie moet volledig schoon zijn, critical blokkeert altijd en iedere niet-verlopen uitzondering moet exact overeenkomen met package, versie, node, keten en advisoryset. Zie [SECURITY-REVIEW-1.0.1.md](SECURITY-REVIEW-1.0.1.md).
+Een tijdelijke development/build-securityreview is machineleesbaar en fail-closed: productie moet volledig schoon zijn, critical blokkeert altijd en iedere niet-verlopen uitzondering moet exact overeenkomen met package, versie, node, keten en advisoryset. Zie [SECURITY-REVIEW-1.0.2.md](SECURITY-REVIEW-1.0.2.md).
 
 ## Licentie
 

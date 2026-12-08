@@ -24,7 +24,6 @@
   let currentProjectPath = null;
   let selectedPersonalPresetIndex = null;
   let currentSelectionItem = null;
-  let sceneSwitchChain = Promise.resolve();
   let sceneLoading = windowMode === 'annotation';
   let pendingTool = null;
   let pendingSettingsPatch = {};
@@ -43,6 +42,10 @@
   });
   let lastCaptureMode = 'region';
   const projectAutosave = new ProjectAutosaveQueue({delay:180,onError:error=>showToast(`Projectautosave mislukt: ${error.message}`,true)});
+  const sceneReplacements = new GrabbrSceneReplacement.SceneReplacementQueue(
+    payload => initializeAnnotation(payload),
+    { onError: error => devDiagnostic('scene-load-failed', { reason:error?.message, windowMode }) }
+  );
 
   const engine = new CanvasEngine(canvas, {
     onCommit: () => commitCurrentState(),
@@ -96,7 +99,12 @@
     window.grabbr.onSettingsUpdated(settings => applySettingsSnapshot(settings));
     window.grabbr.onOpenSettings(payload=>openSettings(payload?.section));
     window.grabbr.onOpenHelp?.(()=>openHelp());
-    window.grabbr.onReplaceAnnotation(payload=>queueSceneReplacement(payload));
+    window.grabbr.onReplaceAnnotation(payload=>{
+      queueSceneReplacement(payload).catch(error=>{
+        console.error(error);
+        showToast(error.message||'De nieuwe screenshot kon niet worden geladen.',true);
+      });
+    });
     window.grabbr.onFlushAnnotation(async token=>{try{await persistence.flush();window.grabbr.completeAnnotationFlush(token,{ok:true});}catch(error){showToast(`Projectautosave mislukt: ${error.message}`,true);window.grabbr.completeAnnotationFlush(token,{ok:false,reason:error.message});}});
     const readyPayload=typeof window.grabbr.rendererReady==='function'?await window.grabbr.rendererReady():null;
     applyCarouselPreference(appInfo.general?.recentScreenshotsExpanded===true);
@@ -488,7 +496,7 @@
     const autoSaved = payload.skipAutoSave ? null : await autoSaveCapture(payload.autoSaveBaseName || payload.name || 'Screenshot');
     if (autoSaved === true) showToast('Screenshot automatisch opgeslagen');
   }
-  function queueSceneReplacement(payload){sceneSwitchChain=sceneSwitchChain.then(()=>initializeAnnotation(payload));return sceneSwitchChain;}
+  function queueSceneReplacement(payload){return sceneReplacements.enqueue(payload);}
 
   async function captureFullResolution(source) {
     let stream;

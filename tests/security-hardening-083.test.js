@@ -71,6 +71,9 @@ test('IPC gebruikt één vertrouwde sendergate en kanaalspecifieke payloadvalida
   await assert.rejects(() => handlers.get('app:info')(trusted, 'unexpected'), /accepteert geen argumenten/);
   assert.throws(() => validateIpcArgs('updates:download', ['other']), /update-assetkeuze/);
   assert.throws(() => validateIpcArgs('history:delete', ['']), /history-ID/);
+  assert.doesNotThrow(() => validateIpcArgs('annotation:update-context', [{ historyId: 'history-1', projectPath: null }]));
+  assert.doesNotThrow(() => validateIpcArgs('annotation:update-context', [{ historyId: null, projectPath: '/tmp/capture.grabbr' }]));
+  assert.throws(() => validateIpcArgs('annotation:update-context', [{ historyId: 42, projectPath: null }]), /annotatiecontext/);
   const cyclic = {}; cyclic.self = cyclic;
   assert.throws(() => validateIpcArgs('project:save', [cyclic]), /cyclische verwijzing/);
   assert.match(main, /rawIpcRegistration = \{ handle: ipcMain\.handle\.bind\(ipcMain\), on: ipcMain\.on\.bind\(ipcMain\) \}/);

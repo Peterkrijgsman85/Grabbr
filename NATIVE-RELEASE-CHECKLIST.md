@@ -1,10 +1,10 @@
-# Grabbr 1.0.1 — native releasechecklist
+# Grabbr 1.0.2 — native releasechecklist
 
 Noteer per regel datum, tester, OS-versie, artifactnaam, SHA-256 en korte evidence. Een lege regel is niet geslaagd.
 
 ## Bron en voorbereiding
 
-- [ ] `package.json` en volledige `package-lock.json` zijn exact versie 1.0.0.
+- [ ] `package.json` en volledige `package-lock.json` zijn exact versie 1.0.2.
 - [ ] De commit is de actuele `main`-head en alle beschermde CI-checks zijn groen.
 - [ ] `npm ci`, `npm test`, `npm run check`, audits en SBOM zijn groen.
 - [ ] Productionaudit rapporteert totaal 0; development critical 0; iedere high is exact beoordeeld en niet verlopen.
@@ -20,6 +20,7 @@ Noteer per regel datum, tester, OS-versie, artifactnaam, SHA-256 en korte eviden
 - [ ] Eerste start, weigeren/toestaan schermopname en herstart zijn duidelijk en crashvrij.
 - [ ] Dock, menubalk, tray-acties, globale hotkeys, loginitem en normaal afsluiten werken.
 - [ ] Venster-, scherm-, gebieds- en multimonitorcapture werken.
+- [ ] Minimaal vijf opeenvolgende gebieds- en venstercaptures laden zonder herstart; herhaal na sluiten/verbergen van een editorvenster.
 - [ ] OCR, native clipboard, opslaan en geschiedenis werken.
 - [ ] Autosave, handmatig opslaan, projectreopen, undo/redo en crash recovery behouden gegevens.
 - [ ] Schijfvol- of geen-schrijfrechtenfout laat het bestaande project intact en toont een fout.
@@ -36,6 +37,7 @@ Noteer per regel datum, tester, OS-versie, artifactnaam, SHA-256 en korte eviden
 - [ ] Signingstatus is eerlijk vastgelegd; unsigned kan SmartScreen activeren.
 - [ ] Tray, globale hotkeys, loginitem, instellingen en normaal afsluiten werken.
 - [ ] Capture werkt op 100%, 125% en 150% display scaling waar beschikbaar.
+- [ ] Minimaal vijf opeenvolgende gebieds- en venstercaptures laden zonder herstart; herhaal na sluiten van een editorvenster.
 - [ ] OCR, notificatie, native clipboard, opslaan en geschiedenis werken.
 - [ ] Autosave, projectreopen en crash recovery behouden gegevens.
 - [ ] Schijfvol- of geen-schrijfrechtenfout laat het bestaande project intact en toont een fout.

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.2 — 2026-12-08
+
+### Opgelost
+
+- Een geldige `null`-waarde voor optionele annotatiecontext (`historyId` en `projectPath`) wordt niet meer ten onrechte door de IPC-validatie afgewezen.
+- De seriële rendererqueue herstelt na een mislukte laadactie, zodat een volgende gebieds-, venster- of schermcapture opnieuw kan worden geladen.
+- Een afzonderlijke laadfout wordt zichtbaar gemeld zonder volgende captures permanent te blokkeren.
+
+### Regressiedekking en compatibiliteit
+
+- Nieuwe regressietests dekken opeenvolgende gebieds- en venstercaptures, macOS-vensterhergebruik, echt sluiten en herstel na een mislukte editor-nevenstap.
+- De bestaande capture-, OCR-, autosave-, history-, hotkey-, multiwindow- en releaseflow blijft ongewijzigd.
+- De fix is praktisch op macOS bevestigd met vijf opeenvolgende captures.
+
 ## 1.0.1 — 2026-12-07
 
 ### Opgelost

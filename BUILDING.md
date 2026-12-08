@@ -10,25 +10,15 @@
 
 ## Bron valideren
 
-Gebruik bij voorkeur de platformhelper:
-
-- macOS: `generate-lockfile-macos.command`
-- Windows: `generate-lockfile-windows.bat`
-
-De helper genereert de lockfile, voert een veilige package-lock-only auditfix uit, installeert exact, draait tests/checks/audit/SBOM en ruimt uitsluitend door dezelfde run gemaakte tijdelijke output op. `package-lock.json` en `release-evidence/` blijven behouden.
-
-Handmatig:
+De normale lokale controle is één opdracht:
 
 ```bash
-npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-npm run audit:fix:safe
-rm -rf node_modules
-npm ci --ignore-scripts --no-audit --no-fund
-npm run lockfile:verify
-npm test
-npm run check
-npm run security:release
+npm run ci:preflight
 ```
+
+Deze gebruikt de gecommitte, volledige `package-lock.json`, installeert exact en draait achtereenvolgens de lockfilecontrole, tests, statische checks, release-readiness, dependency-audits en CycloneDX-SBOM. Alleen een volledig groene preflight is geschikt om naar een pull request te brengen.
+
+De bestanden `generate-lockfile-macos.command` en `generate-lockfile-windows.bat` zijn uitsluitend onderhoudshulpen voor een bewuste dependencywijziging. Gebruik ze niet voor een normale releasecontrole en commit nooit een opnieuw gegenereerde lockfile zonder de volledige dependency- en securityreview te herhalen.
 
 `npm run release:readiness` vereist Node 26, npm 11 en een volledige lockfile. In GitHub controleert dezelfde gate bovendien commitidentiteit, publieke documentatie en expliciete behandeling van een eventuele tijdelijke securityreview.
 

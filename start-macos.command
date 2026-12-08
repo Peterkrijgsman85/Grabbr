@@ -19,7 +19,7 @@ fi
 NODE_MAJOR="$(node -p "process.versions.node.split('.')[0]")"
 NPM_MAJOR="${NPM_VERSION%%.*}"
 if [ "$NODE_MAJOR" != "26" ] || [ "$NPM_MAJOR" != "11" ]; then
-  echo "Grabbr 1.0.0 vereist Node.js 26 en npm 11; gevonden Node $NODE_VERSION en npm $NPM_VERSION."
+  echo "Grabbr 1.0.2 vereist Node.js 26 en npm 11; gevonden Node $NODE_VERSION en npm $NPM_VERSION."
   exit 1
 fi
 

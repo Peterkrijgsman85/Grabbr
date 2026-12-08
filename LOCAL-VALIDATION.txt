@@ -1,28 +1,32 @@
-Grabbr lokale validatie
+Grabbr 1.0.2 — lokale validatie
 
 Vereist:
 - Node.js 26 LTS
 - npm 11
 - netwerktoegang tot het ingestelde npm-register
+- de gecommitte, volledige package-lock.json
 
-macOS:
-  dubbelklik generate-lockfile-macos.command
+Normale controle vóór een pull request:
 
-Windows:
-  dubbelklik generate-lockfile-windows.bat
+  npm run ci:preflight
 
-De helper genereert de volledige package-lock.json, voert een schone exacte installatie uit en draait:
-- npm run lockfile:verify
-- npm test
-- npm run check
-- npm run security:release
+Deze ene opdracht installeert exact uit package-lock.json en voert uit:
+- lockfile-integriteit;
+- alle tests;
+- statische controles;
+- release-readiness;
+- production- en development-audit;
+- controle van de tijdelijk begrensde tar-review;
+- CycloneDX-SBOM.
 
-Alleen SUCCESS is bruikbaar voor een commit. Controleer daarna release-evidence/ en commit de volledige package-lock.json. Upload node_modules, release-evidence, dist, release, smoke-results of lokale appbundles nooit naar GitHub.
+Genereer package-lock.json niet opnieuw voor een normale controle. De platformhelpers generate-lockfile-macos.command en generate-lockfile-windows.bat zijn alleen bedoeld voor een bewuste dependencywijziging.
 
-Voor releasevoorbereiding:
-1. open een PR naar main;
-2. wacht op de drie beschermde CI-checks;
-3. merge de beoordeelde commit;
-4. start Prepare Release (no tag) met de exacte main-SHA;
-5. rond NATIVE-RELEASE-CHECKLIST.md af;
-6. maak pas daarna de immutable versietag.
+Eenvoudige releasevolgorde:
+1. npm run ci:preflight
+2. pull request naar main en drie beschermde CI-checks afwachten
+3. na merge: Actions → Prepare Release (no tag) starten
+4. native checklist en checksums controleren
+5. pas daarna de voorbereide commit als v1.0.2 taggen
+6. de Draft Release handmatig controleren en publiceren
+
+Nooit uploaden: node_modules, release-evidence, dist, release, smoke-results, lokale appbundels, logs of secrets.

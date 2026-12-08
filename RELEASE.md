@@ -42,8 +42,8 @@ Maak pas na goedkeuring een tag op exact de voorbereide commit:
 git switch main
 git pull --ff-only
 test "$(git rev-parse HEAD)" = "<bevestigde-commit-sha>"
-git tag -a v1.0.1 -m "Grabbr 1.0.1"
-git push origin refs/tags/v1.0.1:refs/tags/v1.0.1
+git tag -a v1.0.2 -m "Grabbr 1.0.2"
+git push origin refs/tags/v1.0.2:refs/tags/v1.0.2
 ```
 
 De releaseworkflow accepteert alleen een stabiele `vX.Y.Z`-tag op de actuele default-branch head én vereist een succesvolle Prepare Release-run voor dezelfde SHA.

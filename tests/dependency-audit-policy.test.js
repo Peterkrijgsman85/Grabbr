@@ -34,8 +34,10 @@ test('development high accepteert alleen een exacte tijdelijke review en critica
   assert.equal(entry.auditRange, '<=8.0.1');
   assert.equal(entry.requiresProductionAuditZero, true);
   assert.ok(Date.parse(entry.validUntil) > Date.parse(review.reviewedAt));
-  assert.equal(entry.advisories.length, 20);
+  assert.equal(entry.advisories.length, 22);
   assert.ok(entry.advisories.includes('GHSA-9239-v992-p74f'));
+  assert.ok(entry.advisories.includes('GHSA-343g-5v7x-x325'));
+  assert.ok(entry.advisories.includes('GHSA-5qxq-cgm8-6j7r'));
   assert.equal(entry.requiredLockPackages['node_modules/electron-builder'], pkg.devDependencies['electron-builder']);
   assert.equal(entry.requiredLockPackages['node_modules/tar'], '7.5.24');
   assert.match(audit, /evaluateTemporaryException/);

@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Grabbr 1.0.0 development-source: generate, safely remediate and validate the npm lockfile.
+# Grabbr 1.0.2 development-source: generate, safely remediate and validate the npm lockfile.
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 VALIDATION_STATE="${TMPDIR:-/tmp}/grabbr-validation-state-$$-${RANDOM}.json"
 cd "$SCRIPT_DIR" || {
@@ -43,7 +43,7 @@ run_step() {
   fi
 }
 
-echo "Grabbr 1.0.0 — volledige lokale lockfile- en securityvalidatie"
+echo "Grabbr 1.0.2 — volledige lokale lockfile- en securityvalidatie"
 echo "Bronmap: $SCRIPT_DIR"
 
 if ! command -v node >/dev/null 2>&1; then

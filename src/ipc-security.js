@@ -148,7 +148,10 @@ function validateIpcArgs(channel, args) {
   }
   if (channel === 'annotation:update-context') {
     assertSingleObject(args, channel);
-    for (const key of ['historyId', 'projectPath']) if (args[0][key] !== undefined && !stringWithin(args[0][key], key === 'projectPath' ? 4096 : 256)) throw new TypeError('Ongeldige annotatiecontext.');
+    for (const key of ['historyId', 'projectPath']) {
+      const value = args[0][key];
+      if (value !== undefined && value !== null && !stringWithin(value, key === 'projectPath' ? 4096 : 256)) throw new TypeError('Ongeldige annotatiecontext.');
+    }
     validateStructuredValue(args[0], { maxStringBytes: 4096, maxBinaryBytes: 0 });
     return true;
   }

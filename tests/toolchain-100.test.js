@@ -9,8 +9,8 @@ const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const pkg = JSON.parse(read('package.json'));
 const lock = JSON.parse(read('package-lock.json'));
 
-test('Grabbr 1.0.1 legt Node 26 en npm 11 als één reproduceerbare toolchain vast', () => {
-  assert.equal(pkg.version, '1.0.1');
+test('Grabbr 1.0.2 legt Node 26 en npm 11 als één reproduceerbare toolchain vast', () => {
+  assert.equal(pkg.version, '1.0.2');
   assert.deepEqual(pkg.engines, { node:'>=26 <27', npm:'>=11 <12' });
   assert.match(pkg.packageManager, /^npm@11\./);
   assert.equal(lock.version, pkg.version);
