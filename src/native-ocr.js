@@ -35,12 +35,14 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Storage.Streams, ContentType=WindowsRuntime]
 $null = [Windows.Storage.Streams.DataWriter, Windows.Storage.Streams, ContentType=WindowsRuntime]
-$null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Foundation, ContentType=WindowsRuntime]
-$null = [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Foundation, ContentType=WindowsRuntime]
+$null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType=WindowsRuntime]
+$null = [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Graphics.Imaging, ContentType=WindowsRuntime]
+$null = [Windows.Graphics.Imaging.BitmapPixelFormat, Windows.Graphics.Imaging, ContentType=WindowsRuntime]
+$null = [Windows.Graphics.Imaging.BitmapAlphaMode, Windows.Graphics.Imaging, ContentType=WindowsRuntime]
 $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime]
 $null = [Windows.Media.Ocr.OcrResult, Windows.Foundation, ContentType=WindowsRuntime]
 function Await($operation, [Type]$resultType) {
-  $method = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetGenericArguments().Count -eq 1 -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' } | Select-Object -First 1
+  $method = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetGenericArguments().Count -eq 1 -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation${'`'}1' } | Select-Object -First 1
   if ($null -eq $method) { throw 'Windows Runtime AsTask bridge ontbreekt.' }
   $task = $method.MakeGenericMethod($resultType).Invoke($null, @($operation))
   $task.Wait()
@@ -48,24 +50,31 @@ function Await($operation, [Type]$resultType) {
 }
 $encoded = [Console]::In.ReadToEnd().Trim()
 if ([string]::IsNullOrWhiteSpace($encoded)) { throw 'Geen afbeeldingsdata ontvangen.' }
+if ($encoded.Length -gt 90000000) { throw 'De OCR-selectie is te groot om veilig te verwerken.' }
 $bytes = [Convert]::FromBase64String($encoded)
 $stream = $null
 $writer = $null
 $bitmap = $null
 try {
-  $stream = New-Object -TypeName Windows.Storage.Streams.InMemoryRandomAccessStream
-  $writer = New-Object -TypeName Windows.Storage.Streams.DataWriter -ArgumentList $stream
+  $stream = [Windows.Storage.Streams.InMemoryRandomAccessStream]::new()
+  $writer = [Windows.Storage.Streams.DataWriter]::new($stream)
   $writer.WriteBytes($bytes)
   [void](Await ($writer.StoreAsync()) ([UInt32]))
   [void]$writer.DetachStream()
   $writer.Dispose(); $writer = $null
   $stream.Seek(0)
   $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
-  $bitmap = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+  if ($decoder.PixelWidth -gt [Windows.Media.Ocr.OcrEngine]::MaxImageDimension -or $decoder.PixelHeight -gt [Windows.Media.Ocr.OcrEngine]::MaxImageDimension) { throw 'De OCR-selectie overschrijdt de maximale Windows OCR-afmeting.' }
+  # Windows.Media.Ocr accepts Gray8 or BGRA8. PNG decoders may otherwise return
+  # RGBA8, which reaches RecognizeAsync but fails at runtime on real Windows.
+  $bitmap = Await ($decoder.GetSoftwareBitmapAsync([Windows.Graphics.Imaging.BitmapPixelFormat]::Bgra8, [Windows.Graphics.Imaging.BitmapAlphaMode]::Premultiplied)) ([Windows.Graphics.Imaging.SoftwareBitmap])
   $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
   if ($null -eq $engine) { throw 'Windows OCR kon geen lokale taalengine maken.' }
   $result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
-  $textBytes = [Text.Encoding]::UTF8.GetBytes([string]$result.Text)
+  # Preserve OCR line boundaries rather than using flattened OcrResult.Text.
+  $recognizedLines = @($result.Lines | ForEach-Object { [string]$_.Text })
+  $recognizedText = [string]::Join([Environment]::NewLine, [string[]]$recognizedLines)
+  $textBytes = [Text.Encoding]::UTF8.GetBytes($recognizedText)
   [Console]::Out.WriteLine((@{ ok = $true; textBase64 = [Convert]::ToBase64String($textBytes) } | ConvertTo-Json -Compress))
 } finally {
   if ($null -ne $writer) { $writer.Dispose() }

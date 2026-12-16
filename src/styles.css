@@ -84,3 +84,6 @@ body[data-window-mode="settings"] #app{display:none}body[data-window-mode="setti
 
 /* 0.8.2 component contract: shared semantic hooks without changing established layout. */
 .grabbr-button{font:inherit}.grabbr-button:focus-visible,.grabbr-slider:focus-visible,.grabbr-toggle:focus-visible{outline:2px solid #8d79ff;outline-offset:2px}.grabbr-slider{accent-color:var(--primary)}.grabbr-dialog[aria-modal="true"]{isolation:isolate}.grabbr-property-panel[aria-hidden="true"]{display:none}.grabbr-toggle{accent-color:var(--primary)}
+
+/* Grabbr 1.0.3 — existing-image entry point */
+.empty-open-image{margin-top:18px;padding:10px 16px;font-weight:700}.empty-capture-hint{margin-top:11px}

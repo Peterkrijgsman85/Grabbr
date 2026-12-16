@@ -732,9 +732,12 @@
     drawConnector(ctx,path,item){
       if(P.pathLength(path)<1)return;
       const width=item.width||5,pattern=CS.normalizeLinePattern(item.linePattern),heads=CS.normalizeArrowheads(item.arrowheads,item.type),style=A.normalizeArrowStyle(item.arrowStyle,item.arrowHead);
-      ctx.save();ctx.setLineDash(CS.canvasDash(pattern,width));ctx.lineCap=pattern==='dotted'?'round':'round';ctx.beginPath();this.tracePath(ctx,path);ctx.stroke();ctx.setLineDash([]);
-      if(CS.hasStartArrow(heads))this.drawArrowHead(ctx,this.reversePath(path),width,style);
-      if(CS.hasEndArrow(heads))this.drawArrowHead(ctx,path,width,style);
+      const snappedStart=CS.hasStartArrow(heads)&&Boolean(item.connections?.start),snappedEnd=CS.hasEndArrow(heads)&&Boolean(item.connections?.end);
+      ctx.save();ctx.setLineDash(CS.canvasDash(pattern,width));ctx.lineCap=(snappedStart||snappedEnd)?'butt':'round';ctx.beginPath();this.tracePath(ctx,path);ctx.stroke();ctx.setLineDash([]);
+      if((snappedStart||snappedEnd)&&!snappedStart&&!CS.hasStartArrow(heads)){ctx.beginPath();ctx.ellipse(path.start.x,path.start.y,width/2,width/2,0,0,Math.PI*2);ctx.fill();}
+      if((snappedStart||snappedEnd)&&!snappedEnd&&!CS.hasEndArrow(heads)){ctx.beginPath();ctx.ellipse(path.end.x,path.end.y,width/2,width/2,0,0,Math.PI*2);ctx.fill();}
+      if(CS.hasStartArrow(heads)){let headPath=this.reversePath(path);if(snappedStart)headPath=A.insetPathEnd(headPath,A.snappedTipInset(width,style));this.drawArrowHead(ctx,headPath,width,style);}
+      if(CS.hasEndArrow(heads)){let headPath=path;if(snappedEnd)headPath=A.insetPathEnd(headPath,A.snappedTipInset(width,style));this.drawArrowHead(ctx,headPath,width,style);}
       ctx.restore();
     }
 

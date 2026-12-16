@@ -2,7 +2,7 @@
 
 const ALLOWED_FIELDS = Object.freeze({
   shortcuts: Object.freeze(['window', 'region', 'screen', 'ocr']),
-  general: Object.freeze(['language', 'startup', 'afterCopy', 'hideGrabbrDuringCapture', 'recentScreenshotsExpanded', 'newScreenshotInNewWindow', 'lastCaptureMode']),
+  general: Object.freeze(['language', 'startup', 'afterCopy', 'autoCopyCapture', 'hideGrabbrDuringCapture', 'recentScreenshotsExpanded', 'newScreenshotInNewWindow', 'lastCaptureMode']),
   capture: Object.freeze(['windowShadow']),
   storage: Object.freeze(['autoSave', 'directory', 'filenamePattern', 'format', 'jpegQuality']),
   editor: Object.freeze(['strokeWidth', 'fontSize', 'stepSize', 'blurRadius', 'pixelBlockSize', 'annotationShadow', 'linePattern', 'arrowheads', 'arrowStyle', 'connectionStyle', 'snapping', 'colorPresets']),

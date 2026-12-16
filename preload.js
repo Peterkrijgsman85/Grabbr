@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('grabbr', {
   saveImage: payload => ipcRenderer.invoke('image:save', payload),
   showLastSaved: () => ipcRenderer.invoke('image:show-last'),
   saveProject: payload => ipcRenderer.invoke('project:save', payload),
+  openImageDialog: () => ipcRenderer.invoke('image:open-dialog'),
   openProjectDialog: () => ipcRenderer.invoke('project:open-dialog'),
   registerHistory: payload => ipcRenderer.invoke('history:register', payload),
   updateHistory: (id, patch) => ipcRenderer.invoke('history:update', { id, patch }),

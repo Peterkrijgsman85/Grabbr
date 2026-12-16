@@ -2,12 +2,13 @@
 
 function buildApplicationMenuTemplate(platform, actions = {}, options = {}) {
   if (!['darwin', 'win32', 'linux'].includes(platform)) throw new TypeError('Onbekend platform voor applicatiemenu.');
-  const text = typeof options.t === 'function' ? options.t : key => ({menu_settingsEllipsis:'Instellingen…',menu_file:'Bestand',menu_openProject:'Project openen…',menu_close:'Sluit venster',menu_quit:'Afsluiten',menu_help:'Help',menu_helpGrabbr:'Help bij Grabbr…',menu_about:'Over Grabbr',menu_hide:'Verberg Grabbr',menu_hideOthers:'Verberg overige',menu_showAll:'Toon alles',menu_stop:'Stop Grabbr',menu_window:'Venster',menu_minimize:'Minimaliseer',menu_zoom:'Zoom',menu_front:'Breng alles naar voren',menu_settings:'Instellingen'}[key]||key);
+  const text = typeof options.t === 'function' ? options.t : key => ({menu_settingsEllipsis:'Instellingen…',menu_file:'Bestand',menu_openImage:'Afbeelding openen…',menu_openProject:'Project openen…',menu_close:'Sluit venster',menu_quit:'Afsluiten',menu_help:'Help',menu_helpGrabbr:'Help bij Grabbr…',menu_about:'Over Grabbr',menu_hide:'Verberg Grabbr',menu_hideOthers:'Verberg overige',menu_showAll:'Toon alles',menu_stop:'Stop Grabbr',menu_window:'Venster',menu_minimize:'Minimaliseer',menu_zoom:'Zoom',menu_front:'Breng alles naar voren',menu_settings:'Instellingen'}[key]||key);
   const settingsItem = { label: text('menu_settingsEllipsis'), accelerator: 'CommandOrControl+,', click: actions.openSettings, ...(actions.settingsIcon ? { icon: actions.settingsIcon } : {}) };
   const fileMenu = {
     label: text('menu_file'),
     submenu: [
-      { label: text('menu_openProject'), accelerator: 'CommandOrControl+O', click: actions.openProject },
+      { label: text('menu_openImage'), accelerator: 'CommandOrControl+O', click: actions.openImage },
+      { label: text('menu_openProject'), accelerator: 'CommandOrControl+Shift+O', click: actions.openProject },
       { type: 'separator' },
       platform === 'darwin' ? { role: 'close', label: text('menu_close') } : { label: text('menu_quit'), click: actions.quit }
     ]

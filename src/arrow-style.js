@@ -70,5 +70,32 @@
     };
   }
 
-  return { MODERN, CLASSIC, normalizeArrowStyle, arrowPathGeometry, classicGeometry, classicPathGeometry, modernGeometry, modernPathGeometry };
+  // Snapping stores the exact target anchor in the document model.  A stroked
+  // arrowhead, however, extends beyond that coordinate because of its join/cap.
+  // Keep the model untouched and move only the painted apex inward by the
+  // amount that the selected visual style paints past its centre line.
+  function snappedTipInset(width, arrowStyle = MODERN) {
+    const safeWidth = Math.max(1, Number(width) || 1);
+    if (normalizeArrowStyle(arrowStyle) === CLASSIC) {
+      const spread = Math.PI / 4;
+      return (safeWidth / 2) / Math.sin(spread);
+    }
+    return Math.max(3, safeWidth * 1.08) / 2;
+  }
+
+  function insetPathEnd(path, distance) {
+    const safeDistance = Math.max(0, Number(distance) || 0);
+    if (!safeDistance) return path;
+    const tangent = pathGeometry.tangentAt(path, 1);
+    if (!tangent || tangent.length < 1e-9) return path;
+    const dx = tangent.dx / tangent.length * safeDistance;
+    const dy = tangent.dy / tangent.length * safeDistance;
+    const end = { x: path.end.x - dx, y: path.end.y - dy };
+    if (path.kind === 'cubic') {
+      return pathGeometry.cubicPath(path.start, path.control1, { x: path.control2.x - dx, y: path.control2.y - dy }, end);
+    }
+    return pathGeometry.linearPath(path.start.x, path.start.y, end.x, end.y);
+  }
+
+  return { MODERN, CLASSIC, normalizeArrowStyle, arrowPathGeometry, classicGeometry, classicPathGeometry, modernGeometry, modernPathGeometry, snappedTipInset, insetPathEnd };
 });

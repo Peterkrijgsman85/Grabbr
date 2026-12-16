@@ -10,7 +10,7 @@ function normalizeOcrText(value) {
     if (!line && normalized[normalized.length - 1] === '') continue;
     normalized.push(line);
   }
-  return normalized.join('\n');
+  return normalized.join('\n').normalize('NFC');
 }
 
 function hasRecognizedText(value) {

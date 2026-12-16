@@ -5,6 +5,7 @@ const OPEN_INTENTS=Object.freeze({
   LAST_SCREENSHOT:'last-screenshot',
   HISTORY:'history-item',
   PROJECT:'project-file',
+  IMAGE:'image-file',
   CAPTURE:'capture',
   SETTINGS:'settings'
 });

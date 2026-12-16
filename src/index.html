@@ -68,6 +68,7 @@
              <div><dt>Scherm vastleggen</dt><dd><kbd id="emptyHotkeyScreen"></kbd></dd></div>
              <div><dt>OCR-tekst vastleggen</dt><dd><kbd id="emptyHotkeyOcr"></kbd></dd></div>
            </dl>
+           <button id="openImageBtn" class="empty-open-image primary" type="button">Afbeelding openen…</button>
            <p class="empty-capture-hint">Of open <strong>Vastleggen ▾</strong> bovenaan voor alle capturemodi.</p>
         </div>
         <div id="canvasViewport" class="canvas-viewport hidden">
@@ -154,6 +155,7 @@
         <small>Gebruik Systeem om de taal van macOS of Windows te volgen. Andere systeem­talen vallen terug op English.</small>
         <label class="storage-toggle startup-toggle"><input id="startupEnabled" type="checkbox" /><span><strong>Start met besturingssysteem</strong><small>Start Grabbr na inloggen geminimaliseerd op Windows of op de achtergrond op macOS.</small></span></label>
         <label for="afterCopy">Na kopiëren</label><select id="afterCopy"><option value="copy">Alleen kopiëren</option><option value="close">Kopiëren en sluiten</option><option value="minimize">Kopiëren en minimaliseren</option></select>
+        <label class="storage-toggle"><input id="autoCopyCapture" type="checkbox" /><span><strong>Screenshot automatisch naar klembord kopiëren</strong><small>Kopieer direct na iedere capture de originele afbeelding zonder annotaties. OCR en geïmporteerde afbeeldingen blijven ongewijzigd.</small></span></label>
         <label class="storage-toggle"><input id="newScreenshotInNewWindow" type="checkbox" checked /><span><strong>Nieuwe screenshot in nieuw venster openen</strong><small>Uitgeschakeld hergebruikt Grabbr waar mogelijk het actieve annotatievenster nadat projectautosave is voltooid.</small></span></label>
         <label class="storage-toggle"><input id="hideGrabbrDuringCapture" type="checkbox" checked /><span><strong>Grabbr-vensters verbergen tijdens vastleggen</strong><small>Uitgeschakeld blijven Grabbr-vensters zichtbaar en selecteerbaar.</small></span></label>
         </section>
@@ -212,6 +214,7 @@
               <h4>1. Snel beginnen en vastleggen</h4>
               <ol class="help-task-steps"><li>Klik bovenaan op <strong>Vastleggen ▾</strong>, gebruik het Grabbr-menu of druk een ingestelde globale sneltoets.</li><li>Kies de passende modus en rond de selectie af.</li><li>De opname opent in een eigen annotatievenster. Voeg desgewenst markeringen toe en kies daarna Kopiëren of Opslaan.</li></ol>
               <dl class="help-mode-list"><div><dt>Venster</dt><dd>Kies één applicatievenster uit de bronkiezer. De Grabbr-vensters zelf worden standaard tijdelijk verborgen.</dd></div><div><dt>Gebied</dt><dd>Sleep op het scherm waar de aanwijzer staat. Loslaten bevestigt; Esc of rechtsklik annuleert.</dd></div><div><dt>Scherm</dt><dd>Kies een volledig beeldscherm, ook in een opstelling met meerdere monitoren.</dd></div><div><dt>OCR-tekst</dt><dd>Sleep een gebied met tekst; Grabbr herkent en kopieert de tekst lokaal.</dd></div></dl>
+              <p class="help-tip"><strong>Bestaande afbeelding annoteren:</strong> kies <strong>Afbeelding openen…</strong> op het startscherm, in Bestand of in het traymenu. Grabbr ondersteunt PNG, JPEG en WebP, bewaart het origineel ongewijzigd en opent een bewerkbare lokale kopie.</p>
               <p class="help-tip"><strong>Tip:</strong> de vier combinaties op het startscherm en in Vastleggen ▾ komen rechtstreeks uit Instellingen → Sneltoetsen.</p>
             </section>
 
@@ -243,7 +246,7 @@
 
             <section id="help-guide-edit">
               <h4>4. Selecteren, aanpassen en herstellen</h4>
-              <ul class="help-check-list"><li>Kaders, ellipsen, vervaging, pixelering en redactie hebben acht resize-handles.</li><li>Pijlen en lijnen hebben eindpunthandles; gebogen verbindingen tonen daarnaast grab points.</li><li>Stapbadges schalen proportioneel via hun hoekhandles.</li><li>Delete/Backspace verwijdert de selectie. Cmd/Ctrl+Z maakt ongedaan; Redo is Cmd+Shift+Z op macOS en Ctrl+Y op Windows.</li><li>Cmd/Ctrl+C kopieert een geselecteerde annotatie intern. Cmd/Ctrl+V plakt een losgemaakte kopie met offset. Zonder selectie kopieert Cmd/Ctrl+C de volledige afbeelding.</li></ul>
+              <ul class="help-check-list"><li>Kaders, ellipsen, vervaging, pixelering en redactie hebben acht resize-handles.</li><li>Pijlen en lijnen hebben eindpunthandles; gebogen verbindingen tonen daarnaast grab points.</li><li>Stapbadges schalen proportioneel via hun hoekhandles.</li><li>Zoom met trackpad-pinch, Ctrl+muiswiel op Windows of Cmd+muiswiel op macOS. Het punt onder de aanwijzer blijft op zijn plaats; de plus/min-knoppen blijven beschikbaar.</li><li>Delete/Backspace verwijdert de selectie. Cmd/Ctrl+Z maakt ongedaan; Redo is Cmd+Shift+Z op macOS en Ctrl+Y op Windows.</li><li>Cmd/Ctrl+C kopieert een geselecteerde annotatie intern. Cmd/Ctrl+V plakt een losgemaakte kopie met offset. Zonder selectie kopieert Cmd/Ctrl+C de volledige afbeelding.</li></ul>
               <p>Eigenschappen zoals kleur, lijndikte, tekstgrootte, stapgrootte, pijlstijl en verbindingstype kunnen na selectie worden gewijzigd. Export bevat nooit selectiehandles, ankers of grab points.</p>
             </section>
 
@@ -341,6 +344,7 @@
   <script src="project-autosave-queue.js"></script>
   <script src="persistence-coordinator.js"></script>
   <script src="scene-replacement-queue.js"></script>
+  <script src="zoom-input.js"></script>
   <script src="arrow-style.js"></script>
   <script src="color-presets.js"></script>
   <script src="text-dialog-controller.js"></script>

@@ -127,6 +127,7 @@
     $('#captureMenu').addEventListener('keydown',handleCaptureMenuKeydown);
     $$('#captureMenu [role="menuitem"]').forEach(item=>item.addEventListener('click',()=>chooseCaptureMode(item.dataset.captureMode)));
     document.addEventListener('pointerdown',event=>{if(!$('#captureSplit').contains(event.target))closeCaptureMenu();});
+    $('#openImageBtn').addEventListener('click',openImage);
     $('#settingsBtn').addEventListener('click', openSettings);
     $('#helpBtn').addEventListener('click', openHelp);
     $('#closeSettings').addEventListener('click', closeSettings);
@@ -201,6 +202,7 @@
     $('#zoomIn').addEventListener('click', () => setZoom(zoom + .1));
     $('#zoomOut').addEventListener('click', () => setZoom(zoom - .1));
     $('#fitBtn').addEventListener('click', fitCanvas);
+    $('#canvasViewport').addEventListener('wheel',handleZoomWheel,{passive:false});
     $('#copyBtn').addEventListener('click', copyImage);
     $('#saveBtn').addEventListener('click', saveImage);
     $('#deleteSelection').addEventListener('click', () => engine.deleteSelected());
@@ -216,6 +218,14 @@
   }
 
   function normalizeCaptureMode(mode){return Object.prototype.hasOwnProperty.call(CAPTURE_MODES,mode)?mode:'region';}
+  async function openImage(){
+    try{
+      const result=await window.grabbr.openImageDialog();
+      if(result?.canceled)return;
+      if(!result?.ok)throw new Error(result?.reason||'De afbeelding kon niet worden geopend.');
+      if(windowMode==='home'&&!engine.image&&!result.reused)await window.grabbr.closeEmptyHome();
+    }catch(error){showToast(error.message||'De afbeelding kon niet worden geopend.',true);}
+  }
   function renderCaptureSplitButton(){const mode=normalizeCaptureMode(lastCaptureMode),definition=CAPTURE_MODES[mode],label=ts(definition.label);$('#capturePrimaryIcon').src=definition.icon;$('#capturePrimaryLabel').textContent=definition.label;$('#capturePrimaryLabel').textContent=label;$('#capturePrimary').setAttribute('aria-label',label);$('#capturePrimary').dataset.captureMode=mode;}
   function renderCaptureMenuHotkeys(){for(const output of $$('#captureMenu [data-hotkey]'))renderShortcutKeys(output,appInfo.shortcuts?.[output.dataset.hotkey]);}
   function renderEmptyStateHotkeys(){for(const key of ['window','region','screen','ocr'])renderShortcutKeys($(`#emptyHotkey${key[0].toUpperCase()}${key.slice(1)}`),appInfo.shortcuts?.[key]);}
@@ -314,6 +324,7 @@
     on('#language','change',()=>({general:{language:$('#language').value}}));
     on('#startupEnabled','change',()=>({general:{startup:$('#startupEnabled').checked}}));
     on('#afterCopy','change',()=>({general:{afterCopy:$('#afterCopy').value}}));
+    on('#autoCopyCapture','change',()=>({general:{autoCopyCapture:$('#autoCopyCapture').checked}}));
     on('#newScreenshotInNewWindow','change',()=>({general:{newScreenshotInNewWindow:$('#newScreenshotInNewWindow').checked}}));
     on('#hideGrabbrDuringCapture','change',()=>({general:{hideGrabbrDuringCapture:$('#hideGrabbrDuringCapture').checked}}));
     on('#captureShadowEnabled','change',()=>({capture:{windowShadow:$('#captureShadowEnabled').checked}}));
@@ -490,6 +501,8 @@
       const historyItem=await window.grabbr.registerHistory({dataUrl:engine.originalDataUrl||payload.dataUrl,previewDataUrl:payload.previewDataUrl||payload.dataUrl,name:payload.name||'Screenshot',captureType:payload.captureType||(payload.shadow?'window':'screen'),capturedAt:payload.capturedAt,projectPath:payload.projectPath||null,metadata:{coordinateSpace:payload.coordinateSpace||null}});
       currentHistoryId=historyItem?.id||null;
     }
+    if(payload.autoCopyResult?.ok)showToast('Originele screenshot automatisch gekopieerd');
+    else if(payload.autoCopyResult&&!payload.autoCopyResult.ok)showToast(payload.autoCopyResult.error||'Automatisch kopiëren naar het klembord is mislukt.',true);
     await window.grabbr.updateAnnotationContext({historyId:currentHistoryId,projectPath:currentProjectPath});
     const migration=payload.idMigration?.changed?payload.idMigration:idMigration;if(migration?.changed)showToast(`${migration.migrated.length} legacy annotatie-ID${migration.migrated.length===1?'':'s'} veilig hersteld.`);
     await loadHistory();
@@ -606,8 +619,20 @@
   }
 
   function setZoom(value) {
-    zoom = Math.max(.1, Math.min(3, Math.round(value * 10) / 10));
+    zoom = GrabbrZoomInput.clampZoom(value);
     applyZoom();
+  }
+
+  function handleZoomWheel(event){
+    if(!engine.image||!GrabbrZoomInput.shouldHandleWheel(appInfo.platform,event))return;
+    event.preventDefault();
+    const next=GrabbrZoomInput.zoomFromWheel(zoom,event);
+    if(next===zoom)return;
+    const viewport=$('#canvasViewport'),before=canvas.getBoundingClientRect(),previous=zoom;
+    zoom=next;applyZoom();
+    const after=canvas.getBoundingClientRect();
+    const delta=GrabbrZoomInput.pointerScrollDelta({x:event.clientX,y:event.clientY},before,after,previous,zoom);
+    viewport.scrollLeft+=delta.x;viewport.scrollTop+=delta.y;
   }
 
   function applyZoom() {
@@ -788,6 +813,7 @@
 
   function populateGrabbrSettings(){
     $('#language').value=editingGeneral.language||'system';
+    $('#autoCopyCapture').checked=editingGeneral.autoCopyCapture===true;
     $('#hideGrabbrDuringCapture').checked=editingGeneral.hideGrabbrDuringCapture!==false;
     $('#newScreenshotInNewWindow').checked=editingGeneral.newScreenshotInNewWindow!==false;
     $('#captureShadowEnabled').checked=editingCapture.windowShadow!==false;

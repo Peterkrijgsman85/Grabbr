@@ -6,7 +6,7 @@ const { normalizePersonalPresets } = require('./color-presets.js');
 
 const DEFAULT_SETTINGS=Object.freeze({
   shortcuts:{...DEFAULT_SHORTCUTS},
-  general:{language:'system',startup:false,afterCopy:'copy',hideGrabbrDuringCapture:true,recentScreenshotsExpanded:false,newScreenshotInNewWindow:true,lastCaptureMode:'region'},
+  general:{language:'system',startup:false,afterCopy:'copy',autoCopyCapture:false,hideGrabbrDuringCapture:true,recentScreenshotsExpanded:false,newScreenshotInNewWindow:true,lastCaptureMode:'region'},
   capture:{windowShadow:true},
   storage:{autoSave:true,directory:null,filenamePattern:DEFAULT_FILENAME_PATTERN,format:'png',jpegQuality:90},
   editor:{strokeWidth:7,fontSize:28,stepSize:44,blurRadius:14,pixelBlockSize:12,annotationShadow:false,linePattern:'solid',arrowheads:'end',arrowStyle:'modern',connectionStyle:'auto',snapping:true,colorPresets:[]},
@@ -25,6 +25,7 @@ function migrateSettings(raw={},defaultDirectory=null){
       language:['system','nl','en'].includes(raw.general?.language)?raw.general.language:'system',
       startup:raw.general?.startup===true||legacyStartup.openAtLogin===true,
       afterCopy:['copy','close','minimize'].includes(raw.general?.afterCopy)?raw.general.afterCopy:((raw.general?.closeAfterCopy===true||legacyAnnotation.closeAfterCopy===true)?'close':'copy'),
+      autoCopyCapture:raw.general?.autoCopyCapture===true,
       hideGrabbrDuringCapture:raw.general?.hideGrabbrDuringCapture!==false,
       recentScreenshotsExpanded:raw.general?.recentScreenshotsExpanded===true,
       newScreenshotInNewWindow:raw.general?.newScreenshotInNewWindow!==false,

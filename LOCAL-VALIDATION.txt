@@ -1,4 +1,4 @@
-Grabbr 1.0.2 — lokale validatie
+Grabbr 1.0.3 testversie — lokale validatie
 
 Vereist:
 - Node.js 26 LTS
@@ -21,12 +21,15 @@ Deze ene opdracht installeert exact uit package-lock.json en voert uit:
 
 Genereer package-lock.json niet opnieuw voor een normale controle. De platformhelpers generate-lockfile-macos.command en generate-lockfile-windows.bat zijn alleen bedoeld voor een bewuste dependencywijziging.
 
-Eenvoudige releasevolgorde:
+Deze testversie niet taggen of publiceren. Pas wanneer 1.0.3 functioneel compleet is, geldt deze releasevolgorde:
 1. npm run ci:preflight
 2. pull request naar main en drie beschermde CI-checks afwachten
 3. na merge: Actions → Prepare Release (no tag) starten
 4. native checklist en checksums controleren
-5. pas daarna de voorbereide commit als v1.0.2 taggen
+5. pas daarna de voorbereide commit als v1.0.3 taggen
 6. de Draft Release handmatig controleren en publiceren
 
 Nooit uploaden: node_modules, release-evidence, dist, release, smoke-results, lokale appbundels, logs of secrets.
+
+Lees TESTING-1.0.3.md voor de verplichte macOS-praktijktest van PNG, JPEG, WebP, HEIC en HEIF en voor de regressiecontrole van annotaties, capture, history en autosave.
+Lees PRACTICAL-TESTS-1.0.3.md voor de gerichte pijl-, Ctrl/Cmd+C-, automatische clipboard-, zoom- en echte Windows OCR/clipboardtests.

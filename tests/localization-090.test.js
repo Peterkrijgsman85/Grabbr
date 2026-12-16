@@ -41,11 +41,11 @@ test('centrale vertalingen dekken interface, connectorcontrols, Help, tooltips e
 
 test('appmenu en tray worden vanuit dezelfde centrale taalbron opgebouwd',()=>{
   const t=key=>I18n.t('en',key);
-  const actions={openProject:noop,openSettings:noop,openHelp:noop,quit:noop,captureWindow:noop,captureRegion:noop,captureScreen:noop,captureOcr:noop,openLastScreenshot:noop,openApp:noop};
+  const actions={openImage:noop,openProject:noop,openSettings:noop,openHelp:noop,quit:noop,captureWindow:noop,captureRegion:noop,captureScreen:noop,captureOcr:noop,openLastScreenshot:noop,openApp:noop};
   const appLabels=flatten(buildApplicationMenuTemplate('win32',actions,{t})).map(item=>item.label).filter(Boolean);
   const trayLabels=buildTrayTemplate('win32',actions,{t,shortcuts:{}}).map(item=>item.label).filter(Boolean);
-  for(const label of ['File','Open project…','Settings','Grabbr Help…'])assert.ok(appLabels.includes(label));
-  for(const label of ['Capture window','Capture region','Capture screen','Capture OCR text','Open last screenshot','Quit'])assert.ok(trayLabels.includes(label));
+  for(const label of ['File','Open image…','Open project…','Settings','Grabbr Help…'])assert.ok(appLabels.includes(label));
+  for(const label of ['Capture window','Capture region','Capture screen','Capture OCR text','Open image…','Open last screenshot','Quit'])assert.ok(trayLabels.includes(label));
 });
 
 test('taalkeuze staat in Instellingen en wordt live toegepast in editor en capture-overlay',()=>{

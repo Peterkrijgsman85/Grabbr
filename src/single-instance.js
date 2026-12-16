@@ -1,5 +1,7 @@
 'use strict';
 
+const { findOpenablePath, openableFileKind } = require('./image-file.js');
+
 function acquireSingleInstance(app, focusExisting) {
   if (!app || typeof app.requestSingleInstanceLock !== 'function') throw new TypeError('Electron app ontbreekt.');
   const acquired = app.requestSingleInstanceLock();
@@ -9,9 +11,11 @@ function acquireSingleInstance(app, focusExisting) {
     return { acquired: false, consumePending: () => null };
   }
   app.on('second-instance', (_event, argv = []) => {
-    const projectPath = argv.find(value => typeof value === 'string' && value.toLowerCase().endsWith('.grabbr')) || null;
-    if (!app.isReady()) { pending = { argv, projectPath }; return; }
-    focusExisting({ argv, projectPath });
+    const filePath = findOpenablePath(argv);
+    const projectPath = openableFileKind(filePath) === 'project' ? filePath : null;
+    const details = { argv, filePath, projectPath };
+    if (!app.isReady()) { pending = details; return; }
+    focusExisting(details);
   });
   return {
     acquired: true,

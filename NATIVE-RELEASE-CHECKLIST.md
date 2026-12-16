@@ -1,10 +1,10 @@
-# Grabbr 1.0.2 — native releasechecklist
+# Grabbr 1.0.3 — native releasechecklist
 
 Noteer per regel datum, tester, OS-versie, artifactnaam, SHA-256 en korte evidence. Een lege regel is niet geslaagd.
 
 ## Bron en voorbereiding
 
-- [ ] `package.json` en volledige `package-lock.json` zijn exact versie 1.0.2.
+- [ ] `package.json` en volledige `package-lock.json` zijn exact versie 1.0.3.
 - [ ] De commit is de actuele `main`-head en alle beschermde CI-checks zijn groen.
 - [ ] `npm ci`, `npm test`, `npm run check`, audits en SBOM zijn groen.
 - [ ] Productionaudit rapporteert totaal 0; development critical 0; iedere high is exact beoordeeld en niet verlopen.

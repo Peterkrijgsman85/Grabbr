@@ -161,10 +161,12 @@ echo "Standaard screenshots: $HOME/Pictures/Grabbr Development"
 echo
 echo "Zelfstandig testen:"
 echo "1. Open Finder en dubbelklik op Grabbr Development.app."
-echo "2. Test Dock-activatie, menubalk, globale hotkeys en vensters sluiten/heropenen."
-echo "3. Schakel in de development-app 'Start met besturingssysteem' in, log uit/in en test de verborgen loginstart."
-echo "4. Schakel die optie weer uit vóór je de development-app definitief verwijdert."
-echo "5. Notificatiebranding is bij een ad-hoc, niet-genotariseerde build niet representatief voor een officiële Developer ID-build."
+echo "2. Open PNG, JPEG en WebP via startscherm, Bestand-menu en traymenu; controleer dat het origineel ongewijzigd blijft."
+echo "3. Test Openen met/naar app slepen, annoteren, opslaan, history-heropenen en zowel nieuw venster als vensterhergebruik."
+echo "4. Test Dock-activatie, normale capturemodi, globale hotkeys en vensters sluiten/heropenen."
+echo "5. Schakel in de development-app 'Start met besturingssysteem' in, log uit/in en test de verborgen loginstart."
+echo "6. Schakel die optie weer uit vóór je de development-app definitief verwijdert."
+echo "7. Notificatiebranding is bij een ad-hoc, niet-genotariseerde build niet representatief voor een officiële Developer ID-build."
 
 /usr/bin/open -R "$DEST_APP" >/dev/null 2>&1 || true
 printf '\nGrabbr Development nu zelfstandig starten? [j/N] '

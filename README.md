@@ -7,6 +7,7 @@ Grabbr heeft geen account, backend, telemetrie of cloudopslag nodig. Alleen de o
 ## Functies
 
 - Venster-, scherm- en gebiedscapture, ook op meerdere beeldschermen.
+- Bestaande PNG-, JPEG- en WebP-afbeeldingen openen om ze te annoteren; op macOS ook HEIC en HEIF via de native ImageIO-decoder, zonder het origineel te wijzigen.
 - Lokale OCR naar het systeemklembord.
 - Pijlen, lijnen, kaders, ellipsen, vrije pen, tekst en genummerde stappen.
 - Blur, pixelate en ondoorzichtige redactie.
@@ -61,6 +62,8 @@ Start een capture via **Vastleggen**, het menubalk-/traymenu of een sneltoets. D
 
 Sneltoetsen, opslaglocatie, bestandsnamen, exportformaat, editorstandaarden en het gedrag na kopiëren zijn configureerbaar. **Help → Help bij Grabbr** of `F1` opent de lokale handleiding.
 
+Een bestaande afbeelding annoteren kan via **Afbeelding openen…** op het startscherm, via **Bestand → Afbeelding openen…** (`Ctrl/Cmd+O`) of via het traymenu. Grabbr ondersteunt PNG, JPEG en WebP op macOS en Windows. HEIC en HEIF zijn uitsluitend op macOS beschikbaar en worden daar met de ingebouwde `/usr/bin/sips`/ImageIO-keten naar een tijdelijke PNG-editorrepresentatie gedecodeerd. Het gekozen origineel wordt alleen gelezen, nooit overschreven en de tijdelijke decode wordt na openen verwijderd.
+
 ## Projecten en gegevensbescherming
 
 Grabbr schrijft project-, instellingen- en sessiebestanden atomisch: eerst naar een uniek tijdelijk bestand, daarna flush/sync en pas dan een atomische rename. Een schrijffout laat het laatst geldige bestand intact. Autosaves zijn per venster geserialiseerd; een project dat al openstaat wordt gefocust in plaats van als tweede schrijvende sessie geopend.
@@ -94,7 +97,7 @@ npm start
 
 De repository bevat afzonderlijke CI-gates voor tests, statische checks en security. **Prepare Release (no tag)** controleert de exacte default-branchcommit, eerdere CI-resultaten, lockfile, audits, SBOM en de werkelijk verpakte macOS- en Windowsbestanden. De workflow maakt geen tag en publiceert niets. De tagworkflow accepteert alleen dezelfde voorbereide commit en maakt uitsluitend een Draft Release achter de beschermde `release`-omgeving.
 
-Een tijdelijke development/build-securityreview is machineleesbaar en fail-closed: productie moet volledig schoon zijn, critical blokkeert altijd en iedere niet-verlopen uitzondering moet exact overeenkomen met package, versie, node, keten en advisoryset. Zie [SECURITY-REVIEW-1.0.2.md](SECURITY-REVIEW-1.0.2.md).
+Een tijdelijke development/build-securityreview is machineleesbaar en fail-closed: productie moet volledig schoon zijn, critical blokkeert altijd en iedere niet-verlopen uitzondering moet exact overeenkomen met package, versie, node, keten en advisoryset. Zie [SECURITY-REVIEW-1.0.3.md](SECURITY-REVIEW-1.0.3.md).
 
 ## Licentie
 
