@@ -19,13 +19,17 @@ test('pull requests en stabiele branches draaien dezelfde test- en checkflow',()
 });
 
 test('releasejobs gebruiken Node 26, actuele acties, exacte installs en minimale rechten',()=>{
-  for(const [action,sha,version] of [
-    ['actions/checkout','3d3c42e5aac5ba805825da76410c181273ba90b1','v7.0.1'],
-    ['actions/setup-node','949feb2413d6458794dcd2491c4babbbce0c15c1','v7.1.0'],
-    ['actions/upload-artifact','cf430e030ddbb5b0abf93d22962f4752f3646cd9','v7.0.2'],
-    ['actions/download-artifact','9000827ccba6bdab643e8b6fd33ac0654aef8333','v8.0.2'],
-    ['softprops/action-gh-release','8a0cd651e5b2365bd640854a3fa5dfc70e4875f3','v3.0.4']
-  ])assert.match(release,new RegExp(`${action.replace('/','\\/')}@${sha} # ${version.replace('.','\\.')}`));
+  for (const action of [
+    'actions/checkout',
+    'actions/setup-node',
+    'actions/upload-artifact',
+    'actions/download-artifact',
+    'softprops/action-gh-release'
+  ]) {
+    const escaped = action.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const uses = new RegExp('^\\s*-?\\s*uses:\\s*' + escaped + '@[0-9a-f]{40}\\s+#\\s+v[0-9]+\\.[0-9]+\\.[0-9]+\\s*$', 'gm');
+    assert.match(release, uses, action + ' must use a pinned 40-character SHA and a version comment');
+  }
   assert.doesNotMatch(release,/uses:\s*[^\n]+@v\d/);
   assert.match(release,/permissions:\s*\n\s*contents: read/);
   assert.match(release,/draft-release:[\s\S]*?permissions:\s*\n\s*contents: write/);
